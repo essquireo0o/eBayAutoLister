@@ -25,14 +25,31 @@ COMPS_KEY = "7a3257be07ac32df5e3f4e28e8bac08810ca30afdc259a98"
 DISCOUNT_PCT = 15        # alert when net price is this % or more below the comp median
 MIN_COMPS    = 3         # require at least this many CLEAN same-model sold comps
 COMP_DAYS    = 120       # only count sold comps from the last N days (fresher = less false "discount")
-PRICE_FLOOR  = 300       # a real S19-class unit never sells this low; below = accessory/junk
-MAX_PER_RUN  = 8         # cap alerts per run so a market-wide dip can't flood Telegram
+PRICE_FLOOR  = 40        # below this = accessory/auction-artifact; the regex is the real guard
+MAX_PER_RUN  = 12        # cap alerts per run so a market-wide dip can't flood Telegram
 
-# Models most specific first, so "s19j pro+" wins over "s19j pro" wins over "s19".
+# Every model the hunter recognizes, MOST SPECIFIC FIRST so "s19j pro+" beats "s19j pro"
+# beats "s19", and "ks5 pro" beats "ks5". Bitmain/Antminer lineup, SHA-256 + altcoin.
 MODELS = [
-    "s21 xp hyd","s21 xp","s21 pro","s21 hyd","s21+","s21",
-    "s19 xp hyd","s19 xp","s19k pro","s19j pro+","s19j pro","s19 pro+ hyd","s19 pro hyd","s19 pro","s19j","s19a","s19",
-    "t21","t19","l9","l7","ks5","ks3","d9","e9 pro","z15","a1346","a1246",
+    # SHA-256 (Bitcoin)
+    "s21 xp hyd","s21 xp imm","s21 xp","s21 pro","s21+ hyd","s21 hyd","s21+","s21",
+    "s19 xp hyd","s19 xp","s19k pro","s19j pro+","s19j pro","s19 pro+ hyd","s19 pro hyd",
+    "s19a pro","s19a","s19 pro","s19j","s19 xp","s19",
+    "s17+ pro","s17e","s17 pro","s17+","s17",
+    "s9k","s9 se","s9j","s9",
+    "t21","t19","t17+","t17",
+    # Scrypt (Litecoin/Dogecoin)
+    "l9","l7","l3++","l3+",
+    # Kaspa (kHeavyHash)
+    "ks5 pro","ks5","ks3","k7",
+    # Zcash (Equihash)
+    "z15 pro","z15",
+    # Ethash-class / ETC
+    "e9 pro","e9",
+    # Dash (X11)
+    "d9","d7","d3",
+    # Handshake / Decred / Blake
+    "hs3","dr7","dr5",
 ]
 ACCESSORY = re.compile(r"\b(fan|cooling|cooler|psu|power supply|apw\d|pdu|control(?:ler)? board|board only|"
     r"hash\s?board|chip|bm13|cable|cord|wire|bracket|frame|chassis|box|litesound|sound|silenc|heat\s?sink|"
@@ -156,15 +173,21 @@ def main():
         return
     c = creds(); tok = ebay_token(c)
     seen = load_seen(); comp_cache = {}
-    queries = ["antminer s19j pro","antminer s19k pro","antminer s19 xp","antminer s19 pro","antminer s21","antminer t21","antminer l7"]
+    # Family-level searches catch the listings; model_of() classifies each to the exact variant.
+    queries = ["antminer s21","antminer s19","antminer s17","antminer s9","antminer t21","antminer t19",
+               "antminer t17","antminer l9","antminer l7","antminer l3","antminer ks5","antminer ks3",
+               "antminer k7","antminer z15","antminer e9","antminer d9","antminer d7","antminer hs3"]
     found = 0; sent = 0
     for q in queries:
         if not a.dry_run and sent >= a.max: break
-        for it in ebay_search(tok, q, 50):
+        for it in ebay_search(tok, q, 100):
             iid = it.get("itemId","")
             title = it.get("title","")
             model = model_of(title)
             if not is_real_unit(title, model): continue
+            cond_raw = (it.get("condition") or "")
+            # A broken unit is cheap for a reason; comparing it to working comps = false "discount".
+            if PARTS.search(title) or "part" in cond_raw.lower() or "not working" in cond_raw.lower(): continue
             try:
                 price = float((it.get("price") or {}).get("value") or 0)
             except (TypeError, ValueError): continue
@@ -176,7 +199,9 @@ def main():
             qty = lot_qty(title)
             net = (price + ship) / qty
             if net < PRICE_FLOOR: continue
-            if model not in comp_cache: comp_cache[model] = clean_comp_median(model)
+            if model not in comp_cache:
+                comp_cache[model] = clean_comp_median(model)
+                time.sleep(0.4)   # space comps.php calls — it 503s under burst
             med, n = comp_cache[model]
             if not med: continue
             disc = (med - net) / med * 100
