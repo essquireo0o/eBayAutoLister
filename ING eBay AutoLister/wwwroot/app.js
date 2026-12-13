@@ -17,7 +17,12 @@
   let hasAnthropicKey = false;
   let hasBusinessPolicies = false;
 
-  document.addEventListener('DOMContentLoaded', init);
+  document.addEventListener('DOMContentLoaded', () => {
+    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      document.getElementById('pg-snapworth-pair')?.classList.remove('hidden');
+    }
+    init();
+  });
 
   async function guardedFetch(url, opts) {
     return fetch(url, opts);
@@ -946,7 +951,7 @@
     bindAutosave();
     bindRecoverButton();
     restoreListingViewMode();
-    addActivity('ING Listing Engine™ ready', 'Official product of ING Mining LLC — all systems operational.');
+    addActivity('SnapWorth by ING ready', 'Official product of ING Mining LLC — all systems operational.');
 
     await checkSetupOnLoad();
     // The checklist's extras row now carries live Connect buttons, so their state has to be known
@@ -14641,7 +14646,7 @@
         ? (status.tier === 'pro' ? 'Pro License Active' : status.tier === 'free' ? 'Free License Active' : 'License Active (offline)')
         : 'Freeware';
     }
-    if (statusMsg) statusMsg.textContent = status.message || (status.valid ? 'Your license is valid.' : 'ING Listing Engine™ is Freeware — use key ING-BETA-2025.');
+    if (statusMsg) statusMsg.textContent = status.message || (status.valid ? 'Your license is valid.' : 'SnapWorth by ING is Freeware — use key ING-BETA-2025.');
     if (pageMsg && status.message) {
       pageMsg.textContent = status.message;
       pageMsg.className = 'sd-test-msg ' + (status.valid ? 'ok' : 'error');
@@ -21754,7 +21759,7 @@
   };
 
   const TOAST_TITLES = {
-    success: 'Done', error: 'That did not work', warning: 'Heads up', info: 'ING Listing Engine',
+    success: 'Done', error: 'That did not work', warning: 'Heads up', info: 'SnapWorth by ING',
   };
 
   function toastStack() {

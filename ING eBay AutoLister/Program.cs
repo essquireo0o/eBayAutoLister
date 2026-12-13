@@ -49,6 +49,14 @@ bool isWindowsService = WindowsServiceHelpers.IsWindowsService();
 var port    = AppPaths.Port;
 var baseUrl = AppPaths.BaseUrl;
 
+#if !HOSTED
+if (args.Contains("--snapworth-pairing-only", StringComparer.Ordinal))
+{
+    await SnapWorthLocalPc.RunCompanionAsync(new Uri(baseUrl));
+    return;
+}
+#endif
+
 // ── Elevated helper: add inglist.com → 127.0.0.1 to hosts ──────────
 // The installer re-launches with this flag as admin. After adding the entry the
 // process exits immediately — it is not the long-running server instance.
@@ -137,7 +145,7 @@ else
         // seller tries to connect eBay, so this stops instead and names the problem.
         System.Windows.Forms.MessageBox.Show(
             AppInstance.ForeignPortMessage(port),
-            "ING AutoLister is not able to start",
+            "SnapWorth by ING is not able to start",
             System.Windows.Forms.MessageBoxButtons.OK,
             System.Windows.Forms.MessageBoxIcon.Warning);
         _mutex.Dispose();
@@ -153,11 +161,11 @@ else
         using var trayIconSvc = new System.Windows.Forms.NotifyIcon
         {
             Icon    = CreateAppIcon(),
-            Text    = $"ING AutoLister  •  localhost:{port}",
+            Text    = $"SnapWorth by ING  •  localhost:{port}",
             Visible = true,
         };
         var ctxMenuSvc = new System.Windows.Forms.ContextMenuStrip();
-        ctxMenuSvc.Items.Add("Open ING AutoLister", null, (_, _) => OpenBrowser());
+        ctxMenuSvc.Items.Add("Open SnapWorth by ING", null, (_, _) => OpenBrowser());
         ctxMenuSvc.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         ctxMenuSvc.Items.Add("Close Tray Icon", null, (_, _) =>
         {
@@ -196,6 +204,9 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     ContentRootPath = dataDir
 });
 builder.Host.UseWindowsService();
+#if !HOSTED
+builder.Services.AddSingleton(_ => new SnapWorthLocalPc(new Uri(baseUrl)));
+#endif
 builder.Services.AddHttpClient();
 // Named by its absolute path, not by ContentRootPath. This file holds the eBay refresh token — an
 // 18-month grant that only the seller, in a browser, can replace — so where it is written must not
@@ -489,6 +500,9 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 var app = builder.Build();
 
 app.UseCors();
+#if !HOSTED
+app.Services.GetRequiredService<SnapWorthLocalPc>().MapPairingPage(app);
+#endif
 
 // Serve UI files from embedded resources (bundled inside the exe)
 {
@@ -8928,7 +8942,7 @@ app.MapGet("/owner", (string? k, CredentialsStore store, StripeService stripe) =
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Owner Dashboard — ING Listing Engine</title>
+<title>Owner Dashboard — SnapWorth by ING</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,sans-serif;background:#0f1117;color:#e2e8f0;min-height:100vh;padding:2rem}
@@ -8950,7 +8964,7 @@ app.MapGet("/owner", (string? k, CredentialsStore store, StripeService stripe) =
 </style>
 </head>
 <body>
-<h1>ING Listing Engine™ — Owner Dashboard</h1>
+<h1>SnapWorth by ING — Owner Dashboard</h1>
 <div id="status">Loading…</div>
 <button class="refresh-btn" onclick="load()">Refresh</button>
 
@@ -9098,7 +9112,7 @@ catch (Exception ex)
     {
         System.Windows.Forms.MessageBox.Show(
             AppInstance.ForeignPortMessage(port),
-            "ING AutoLister is not able to start",
+            "SnapWorth by ING is not able to start",
             System.Windows.Forms.MessageBoxButtons.OK,
             System.Windows.Forms.MessageBoxIcon.Warning);
     }
@@ -9138,7 +9152,7 @@ if (binding.Problem is { } bindingProblem)
     {
         System.Windows.Forms.MessageBox.Show(
             bindingProblem,
-            "ING AutoLister is not able to start",
+            "SnapWorth by ING is not able to start",
             System.Windows.Forms.MessageBoxButtons.OK,
             System.Windows.Forms.MessageBoxIcon.Warning);
     }
@@ -9172,19 +9186,20 @@ System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
 using var trayIcon = new System.Windows.Forms.NotifyIcon
 {
     Icon    = CreateAppIcon(),
-    Text    = $"ING AutoLister  •  localhost:{port}",
+    Text    = $"SnapWorth by ING  •  localhost:{port}",
     Visible = true,
 };
 trayIcon.ShowBalloonTip(
-    3000, "ING AutoLister",
+    3000, "SnapWorth by ING",
     "Running in background. Right-click this icon to open or quit.",
     System.Windows.Forms.ToolTipIcon.Info);
 
 var ctxMenu = new System.Windows.Forms.ContextMenuStrip();
-ctxMenu.Items.Add("Open ING AutoLister", null, (_, _) => OpenBrowser());
+ctxMenu.Items.Add("Open SnapWorth by ING", null, (_, _) => OpenBrowser());
+ctxMenu.Items.Add("Pair iPhone", null, (_, _) => OpenBrowserAt(SnapWorthLocalPc.Page));
 ctxMenu.Items.Add("Open Deal Radar", null, (_, _) => OpenBrowserAt("#radar"));
 ctxMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-ctxMenu.Items.Add("Quit ING AutoLister", null, (_, _) =>
+ctxMenu.Items.Add("Quit SnapWorth by ING", null, (_, _) =>
 {
     trayIcon.Visible = false;
     System.Windows.Forms.Application.ExitThread();
