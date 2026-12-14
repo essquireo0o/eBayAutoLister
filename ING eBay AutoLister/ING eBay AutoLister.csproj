@@ -65,6 +65,7 @@
          every build warned NU1903 about it. There is no Microsoft.Data.Sqlite release that
          moves off it — 11.0.0 is preview-only — so the transitive is overridden here instead.
          Remove this line when a stable Microsoft.Data.Sqlite brings 3.x of its own. -->
+    <PackageReference Include="HtmlSanitizer" Version="11.0.88" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageReference Include="Anthropic.SDK" Version="5.10.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.8" />
@@ -132,6 +133,8 @@
     <EmbeddedResource Include="wwwroot\csrf.js" />
     <Content Remove="wwwroot\analytics.js" />
     <EmbeddedResource Include="wwwroot\analytics.js" />
+    <Content Remove="wwwroot\blog-link.js" />
+    <EmbeddedResource Include="wwwroot\blog-link.js" />
     <EmbeddedResource Include="wwwroot\index.html" />
     <EmbeddedResource Include="wwwroot\reauth.html" />
     <EmbeddedResource Include="wwwroot\style.css" />
@@ -195,8 +198,7 @@
   <!-- A one-file exe without the template is an app whose eBay sign-in can never start, and
        nothing downstream would notice until a downloader did. Fail the publish instead. -->
   <Target Name="RequireDistCredentialsForOneFile" BeforeTargets="CoreCompile" Condition="'$(OneFile)' == 'true'">
-    <Error Condition="'$(DistCredentials)' == '' Or !Exists('$(DistCredentials)')"
-           Text="OneFile publish needs -p:DistCredentials=&lt;path to the REDACTED credentials.json build-installer.ps1 writes&gt;; got '$(DistCredentials)'." />
+    <Error Condition="'$(DistCredentials)' == '' Or !Exists('$(DistCredentials)')" Text="OneFile publish needs -p:DistCredentials=&lt;path to the REDACTED credentials.json build-installer.ps1 writes&gt;; got '$(DistCredentials)'." />
   </Target>
 
 </Project>

@@ -138,6 +138,9 @@ $lines = @(
     # today's user count; revisit if signups climb. See the reprice-row endpoint + board auto-verify.
     "LiveComps__DailyLookupLimit=100",
     "",
+    "# HeyCatch blog key: publishable, read-only, published articles only.",
+    "HEYCATCH_API_KEY=$($web.heycatch.blog_key)",
+    "",
     "# The eBay APPLICATION this deployment signs sellers in as. Shared, because a seller signing",
     "# up has no eBay developer account. Their OAuth tokens are NOT here and never will be — those",
     "# go in each user's encrypted row. See EBAY-SETUP.md.",

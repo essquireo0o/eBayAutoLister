@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_nine_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_thirteen_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -411,7 +411,9 @@ public class HostedEndpointAuditTests : IDisposable
         // /health, sign-up, sign-in, the CSRF token; /owner and /api/owner/stats (admin key);
         // the calibration read and write (admin key); /api/owner/programs (admin key) — the
         // dashboard's GitHub programs table, added 2026-10-01.
-        Assert.Equal(9, open);
+        // The public blog (2026-12-14): /blog, /blog/{slug}, /api/blog/count and /sitemap.xml serve
+        // only articles HeyCatch has already published. No seller data is reachable through them.
+        Assert.Equal(13, open);
     }
 
     /// <summary>

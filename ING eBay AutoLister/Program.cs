@@ -869,6 +869,7 @@ HostedAuth.UseSignedInUser(app);
 // sign-in page itself; before every MapGet/MapPost, because that is what it applies to.
 HostedAuth.RequireSignIn(app);
 HostedAuth.MapAccountEndpoints(app);
+Blog.MapBlog(app);
 
 // Stripe keys are configured via the Settings page and stored in credentials.json
 
