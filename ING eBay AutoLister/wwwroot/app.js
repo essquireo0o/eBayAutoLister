@@ -201,6 +201,7 @@
       button.textContent = 'Sign out';
       button.addEventListener('click', async () => {
         await passThroughFetch('/api/auth/sign-out', { method: 'POST' });
+        window.heycatch?.resetIdentity();
         location.replace('/signin.html');
       });
       actions.prepend(button);

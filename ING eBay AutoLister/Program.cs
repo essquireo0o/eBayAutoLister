@@ -758,10 +758,34 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 // the short list of things that stay open is in HostedAuth. The desktop app is one seller on a
 // loopback port and keeps working exactly as it does today, with no cookie and no users table.
 HostedAuth.AddAccounts(builder);
+#if HOSTED
+builder.Services.AddSingleton<HeyCatchEvents>();
+#endif
 
 var app = builder.Build();
 
 app.UseCors();
+
+#if HOSTED
+// HeyCatch short links: /a-/z and /0-/9 are channel attribution (https://heycatch.ai/agents.md).
+// Ahead of sign-in on purpose, or the redirect to the sign-in page would drop the query.
+app.Use(async (ctx, next) =>
+{
+    var path = ctx.Request.Path.Value;
+    if (path is ['/', var c] && c is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
+    {
+        var source = c switch
+        {
+            'x' => "x", 'f' => "facebook", 'i' => "instagram", 'r' => "reddit", 'l' => "linkedin",
+            't' => "tiktok", 'y' => "youtube", 'h' => "threads", 'p' => "pinterest", _ => null,
+        };
+        var query = (source is null ? "?" : $"?utm_source={source}&") + $"utm_campaign=heycatch&utm_content={c}";
+        ctx.Response.Redirect("/" + query);
+        return;
+    }
+    await next();
+});
+#endif
 
 #if !HOSTED
 // The automatic updater installs only when the seller has left the app alone; this is how it

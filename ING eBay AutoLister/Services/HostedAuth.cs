@@ -419,6 +419,11 @@ public static class HostedAuth
                 var ip = context.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim();
                 if (string.IsNullOrWhiteSpace(ip)) ip = context.Connection.RemoteIpAddress?.ToString();
                 _ = notifier.NotifySignupAsync(result.User!.Email, ip, result.User!.Name);
+
+                // Optional service: only the hosted program registers it, so tests send nothing.
+                _ = context.RequestServices.GetService<HeyCatchEvents>()?.TrackAsync(
+                    "signup_completed", result.User!.Id.ToString(CultureInfo.InvariantCulture),
+                    context.Request.Headers["X-HeyCatch-Session-Id"].FirstOrDefault());
             }
 
             // The same answer whether an account was just created or the address already had one.
