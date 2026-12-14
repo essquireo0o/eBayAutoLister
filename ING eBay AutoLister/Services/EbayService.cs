@@ -3567,83 +3567,55 @@ public class EbayService(
 
     public async Task<string> UploadPictureToEpsAsync(string imageBase64, string mimeType)
     {
-        var token = await GetOrRefreshTokenAsync();
-        var c     = creds.Get();
-
+        var token      = await GetOrRefreshTokenAsync();
         var imageBytes = Convert.FromBase64String(imageBase64);
-        var ext        = (mimeType ?? "").Contains("png") ? "png" : "jpg";
+        var imgMime    = string.IsNullOrWhiteSpace(mimeType) ? "image/jpeg" : mimeType;
+        var ext        = imgMime.Split('/').Last() is var sub && sub == "jpeg" ? "jpg" : sub;
 
-        // OAuth tokens go in X-EBAY-API-IAF-TOKEN header, NOT in <eBayAuthToken> XML element
-        var xmlPayload = """
-            <?xml version="1.0" encoding="utf-8"?>
-            <UploadSiteHostedPicturesRequest xmlns="urn:ebay:apis:eBLBaseComponents">
-              <PictureSet>Supersize</PictureSet>
-            </UploadSiteHostedPicturesRequest>
-            """;
+        // Media API createImageFromFile. eBay decommissioned the Trading call this used to make
+        // (UploadSiteHostedPictures) on 2026-09-30, and it now answers 404 "Resource not found".
+        var host = creds.Get().EbaySandbox ? "https://apim.sandbox.ebay.com" : "https://apim.ebay.com";
 
-        // Build multipart body manually — .NET MultipartFormDataContent adds headers that break eBay's XML parser
-        var boundary   = "INGBoundary" + Guid.NewGuid().ToString("N")[..16];
-        var xmlBytes   = Encoding.UTF8.GetBytes(xmlPayload.Trim());
-        var imgMime    = mimeType ?? "image/jpeg";
+        var imagePart = new ByteArrayContent(imageBytes);
+        imagePart.Headers.ContentType = MediaTypeHeaderValue.Parse(imgMime);
+        using var form = new MultipartFormDataContent { { imagePart, "image", $"item.{ext}" } };
 
-        using var ms = new System.IO.MemoryStream();
-        // XML part
-        var xmlPart = Encoding.ASCII.GetBytes(
-            $"--{boundary}\r\n" +
-            $"Content-Disposition: form-data; name=\"XML Payload\"\r\n" +
-            $"Content-Type: text/xml; charset=utf-8\r\n\r\n");
-        ms.Write(xmlPart);
-        ms.Write(xmlBytes);
-        ms.Write(Encoding.ASCII.GetBytes("\r\n"));
-        // Image part
-        var imgHeader = Encoding.ASCII.GetBytes(
-            $"--{boundary}\r\n" +
-            $"Content-Disposition: form-data; name=\"image\"; filename=\"item.{ext}\"\r\n" +
-            $"Content-Type: {imgMime}\r\n\r\n");
-        ms.Write(imgHeader);
-        ms.Write(imageBytes);
-        // Close
-        ms.Write(Encoding.ASCII.GetBytes($"\r\n--{boundary}--\r\n"));
+        var client = httpClientFactory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"{host}/commerce/media/v1_beta/image/create_image_from_file") { Content = form };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var rawBody   = ms.ToArray();
-        var bodyContent = new ByteArrayContent(rawBody);
-        bodyContent.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/form-data; boundary={boundary}");
-
-        var client  = httpClientFactory.CreateClient();
-        var request = new HttpRequestMessage(HttpMethod.Post, TradingEndpoint) { Content = bodyContent };
-        request.Headers.Add("X-EBAY-API-CALL-NAME",            "UploadSiteHostedPictures");
-        request.Headers.Add("X-EBAY-API-SITEID",              "0");
-        request.Headers.Add("X-EBAY-API-COMPATIBILITY-LEVEL", "967");
-        request.Headers.Add("X-EBAY-API-APP-NAME",            c.EbayClientId);
-        request.Headers.Add("X-EBAY-API-DEV-NAME",            c.EbayDevId);
-        request.Headers.Add("X-EBAY-API-CERT-NAME",           c.EbayClientSecret);
-        request.Headers.Add("X-EBAY-API-IAF-TOKEN",           token);
-
-        var response     = await client.SendAsync(request);
-        var responseBody = await response.Content.ReadAsStringAsync();
+        using var response = await client.SendAsync(request);
+        var responseBody   = await response.Content.ReadAsStringAsync();
 
         log.Add(response.IsSuccessStatusCode ? "Info" : "Warning",
-            $"UploadSiteHostedPictures HTTP {(int)response.StatusCode}",
+            $"createImageFromFile HTTP {(int)response.StatusCode}",
             responseBody[..Math.Min(400, responseBody.Length)]);
 
         if (!response.IsSuccessStatusCode)
             throw new Exception($"eBay picture upload failed (HTTP {(int)response.StatusCode}): {responseBody}");
 
-        var xdoc = XDocument.Parse(responseBody);
-        var ack  = xdoc.Descendants(EbayNs + "Ack").FirstOrDefault()?.Value ?? "";
-        if (ack != "Success" && ack != "Warning")
+        // The URL is in the 201 body; if eBay sends only the Location header, ask getImage for it.
+        var pictureUrl = ImageUrlFrom(responseBody);
+        if (pictureUrl.Length == 0 && response.Headers.Location is { } location)
         {
-            var errMsg = xdoc.Descendants(EbayNs + "LongMessage").FirstOrDefault()?.Value
-                      ?? xdoc.Descendants(EbayNs + "ShortMessage").FirstOrDefault()?.Value
-                      ?? responseBody;
-            throw new Exception($"eBay picture upload failed: {errMsg}");
+            using var get = new HttpRequestMessage(HttpMethod.Get, location);
+            get.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var got = await client.SendAsync(get);
+            if (got.IsSuccessStatusCode) pictureUrl = ImageUrlFrom(await got.Content.ReadAsStringAsync());
         }
 
-        var pictureUrl = xdoc.Descendants(EbayNs + "FullURL").FirstOrDefault()?.Value ?? "";
-        if (string.IsNullOrEmpty(pictureUrl))
+        if (pictureUrl.Length == 0)
             throw new Exception("eBay did not return a picture URL in the response.");
 
         return pictureUrl;
+    }
+
+    private static string ImageUrlFrom(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "";
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("imageUrl", out var u) ? u.GetString() ?? "" : "";
     }
 
     // Extracts a string from an XML element by local name within a parent

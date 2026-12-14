@@ -27691,7 +27691,11 @@
     reader.readAsDataURL(file);
   }
 
+  // eBay's own words for the last failed upload, so the publish gate can show them.
+  let lastPhotoUploadError = '';
+
   async function uploadPhotosToEbay(photoUrls) {
+    lastPhotoUploadError = '';
     const statusEl = $('nl-photo-upload-status');
     if (statusEl) { statusEl.classList.remove('hidden'); statusEl.className = 'nl-photo-upload-status'; statusEl.textContent = 'Uploading photos to eBay…'; }
 
@@ -27732,6 +27736,7 @@
         setPhotoSlotUrl(i, body.url, true);
         results.push(body.url);
       } catch (err) {
+        lastPhotoUploadError = errorText(err);
         addActivity(`Picture ${i + 1} eBay upload failed`, errorText(err));
         // Do NOT fall back to local URL — eBay will reject relative/localhost URLs
         // Leave this slot out of the published listing; image can be added in Seller Hub
@@ -28277,11 +28282,11 @@
             headline: `None of the ${wanted} photo${wanted === 1 ? '' : 's'} reached eBay`,
             whatHappened: 'Every photo upload failed, so publishing now would put a listing live with no '
                         + 'pictures at all.',
-            whatToDo: 'Try again — photo uploads usually fail on a temporary connection problem. Publishing '
+            whatToDo: 'Try again. If it fails twice, open Technical detail to see what eBay said. Publishing '
                     + 'without pictures is possible but sells very badly.',
             retryable: true,
             workPreserved: true,
-            technical: 'See Logs for the per-photo eBay upload errors.',
+            technical: lastPhotoUploadError || 'See Logs for the per-photo eBay upload errors.',
           }, {
             onRetry: () => nlSubmit(mode),
             extraButtons: [{
