@@ -36,6 +36,8 @@ public sealed class ProStore
             CREATE INDEX IF NOT EXISTS idx_pro_user ON pro_purchases (user_id, expires_at);
             """;
         cmd.ExecuteNonQuery();
+        UserOwnedTable.AddColumnIfMissing(c, "pro_purchases", "capture_id", "TEXT NULL");
+        UserOwnedTable.AddColumnIfMissing(c, "pro_purchases", "revoked_at", "TEXT NULL");
     }
 
     /// <summary>When this account's Pro ends, or null if it has none that is still running.</summary>
@@ -43,7 +45,7 @@ public sealed class ProStore
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT MAX(expires_at) FROM pro_purchases WHERE user_id = $u";
+        cmd.CommandText = "SELECT MAX(expires_at) FROM pro_purchases WHERE user_id = $u AND revoked_at IS NULL";
         cmd.Parameters.AddWithValue("$u", userId);
         var raw = cmd.ExecuteScalar() as string;
         if (raw is null || !DateTimeOffset.TryParse(raw, null, System.Globalization.DateTimeStyles.RoundtripKind, out var until))
@@ -57,7 +59,7 @@ public sealed class ProStore
     /// Records a verified payment. Idempotent on the PayPal order id, so a refreshed return page
     /// cannot extend the year twice. A second purchase while Pro is running adds a year on the end.
     /// </summary>
-    public DateTimeOffset Record(long userId, string orderId, string amount, string currency, DateTimeOffset? now = null)
+    public DateTimeOffset Record(long userId, string orderId, string amount, string currency, DateTimeOffset? now = null, string? captureId = null)
     {
         var at = now ?? DateTimeOffset.UtcNow;
         using var c = Open();
@@ -75,8 +77,8 @@ public sealed class ProStore
 
         using var insert = c.CreateCommand();
         insert.CommandText = """
-            INSERT INTO pro_purchases (user_id, paypal_order_id, amount, currency, paid_at, expires_at)
-            VALUES ($u, $o, $a, $c, $p, $e)
+            INSERT INTO pro_purchases (user_id, paypal_order_id, amount, currency, paid_at, expires_at, capture_id)
+            VALUES ($u, $o, $a, $c, $p, $e, $k)
             """;
         insert.Parameters.AddWithValue("$u", userId);
         insert.Parameters.AddWithValue("$o", orderId);
@@ -84,8 +86,34 @@ public sealed class ProStore
         insert.Parameters.AddWithValue("$c", currency);
         insert.Parameters.AddWithValue("$p", at.ToString("o"));
         insert.Parameters.AddWithValue("$e", expires.ToString("o"));
+        insert.Parameters.AddWithValue("$k", (object?)captureId ?? DBNull.Value);
         insert.ExecuteNonQuery();
         return expires;
+    }
+
+    /// <summary>Paid, unrevoked purchases that are still running — what the refund check watches.</summary>
+    public IReadOnlyList<(string OrderId, string CaptureId)> OpenCaptures(DateTimeOffset? now = null)
+    {
+        var at = (now ?? DateTimeOffset.UtcNow).ToString("o");
+        var list = new List<(string, string)>();
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT paypal_order_id, capture_id FROM pro_purchases WHERE revoked_at IS NULL AND capture_id IS NOT NULL AND expires_at > $now";
+        cmd.Parameters.AddWithValue("$now", at);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add((r.GetString(0), r.GetString(1)));
+        return list;
+    }
+
+    /// <summary>Ends one purchase (a full refund). Pro for that account stops unless another purchase still runs.</summary>
+    public bool Revoke(string orderId, DateTimeOffset? now = null)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE pro_purchases SET revoked_at = $t WHERE paypal_order_id = $o AND revoked_at IS NULL";
+        cmd.Parameters.AddWithValue("$t", (now ?? DateTimeOffset.UtcNow).ToString("o"));
+        cmd.Parameters.AddWithValue("$o", orderId);
+        return cmd.ExecuteNonQuery() > 0;
     }
 
     private SqliteConnection Open()
@@ -133,6 +161,21 @@ public sealed class PayPalClient(IConfiguration config)
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException($"PayPal {(int)res.StatusCode} on {path}: {text}");
         return JsonDocument.Parse(text);
+    }
+
+    /// <summary>True when PayPal accepts the configured client id and secret.</summary>
+    public async Task<bool> CredentialsWorkAsync()
+    {
+        if (!Configured) return false;
+        try { await TokenAsync(); return true; } catch { return false; }
+    }
+
+    /// <summary>PayPal's status for a capture: COMPLETED, REFUNDED, PARTIALLY_REFUNDED, ...</summary>
+    public async Task<string?> CaptureStatusAsync(string captureId)
+    {
+        if (captureId.Any(ch => !(char.IsAsciiLetterOrDigit(ch) || ch == '-'))) return null;
+        using var doc = await CallAsync(HttpMethod.Get, $"/v2/payments/captures/{captureId}");
+        return doc.RootElement.GetProperty("status").GetString();
     }
 
     /// <summary>Creates the order and returns (orderId, the PayPal page to send the buyer to).</summary>
@@ -203,6 +246,7 @@ public sealed class PayPalClient(IConfiguration config)
             var amount = capture.GetProperty("amount");
             return new PayPalPayment(
                 orderId,
+                capture.GetProperty("id").GetString()!,
                 unit.TryGetProperty("custom_id", out var cid) ? cid.GetString() : null,
                 amount.GetProperty("value").GetString()!,
                 amount.GetProperty("currency_code").GetString()!);
@@ -210,7 +254,41 @@ public sealed class PayPalClient(IConfiguration config)
     }
 }
 
-public sealed record PayPalPayment(string OrderId, string? CustomId, string Amount, string Currency);
+public sealed record PayPalPayment(string OrderId, string CaptureId, string? CustomId, string Amount, string Currency);
+
+/// <summary>
+/// Every 30 minutes, asks PayPal about each running purchase and ends Pro on any that was fully
+/// refunded. Polling rather than a webhook: the CSRF check deliberately has no exemptions, and a
+/// handful of purchases is nothing to ask about.
+/// </summary>
+public sealed class ProReconciler(ProStore store, PayPalClient paypal, ILogger<ProReconciler> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stop)
+    {
+        try
+        {
+            if (!paypal.Configured) log.LogInformation("PayPal: not configured, Pro checkout is off.");
+            else if (await paypal.CredentialsWorkAsync()) log.LogInformation("PayPal: credentials accepted, Pro checkout is on.");
+            else log.LogError("PayPal: credentials REJECTED - Pro checkout will fail until they are fixed.");
+        }
+        catch (Exception ex) { log.LogError(ex, "PayPal credential check failed"); }
+
+        while (!stop.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromMinutes(30), stop); } catch (OperationCanceledException) { return; }
+            if (!paypal.Configured) continue;
+            foreach (var (orderId, captureId) in store.OpenCaptures())
+            {
+                try
+                {
+                    if (await paypal.CaptureStatusAsync(captureId) == "REFUNDED" && store.Revoke(orderId))
+                        log.LogWarning("PayPal order {Order} was refunded - Pro ended for that purchase.", orderId);
+                }
+                catch (Exception ex) { log.LogWarning("Refund check for {Order} failed: {Message}", orderId, ex.Message); }
+            }
+        }
+    }
+}
 
 public static class Pro
 {
@@ -232,6 +310,7 @@ public static class Pro
         if (!(hosted ?? HostedAuth.IsHostedBuild)) return;
         builder.Services.TryAddSingleton(sp => new ProStore(sp.GetRequiredService<ListingDatabase>()));
         builder.Services.AddSingleton<PayPalClient>();
+        builder.Services.AddHostedService<ProReconciler>();
     }
 
     public static void MapPro(WebApplication app)
@@ -285,7 +364,7 @@ public static class Pro
                     log.LogWarning("Pro return rejected for user {User}, order {Order}", id, token);
                     return Results.Redirect("/?pro=error");
                 }
-                store.Record(id, payment.OrderId, payment.Amount, payment.Currency);
+                store.Record(id, payment.OrderId, payment.Amount, payment.Currency, captureId: payment.CaptureId);
                 _ = ctx.RequestServices.GetService<HeyCatchEvents>()?.TrackAsync("pro_purchased", id.ToString(), null);
                 return Results.Redirect("/?pro=thanks");
             }

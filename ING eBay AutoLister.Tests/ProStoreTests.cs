@@ -51,6 +51,23 @@ public class ProStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_refunded_purchase_ends_pro_but_not_a_second_one_that_is_still_paid()
+    {
+        var store = new ProStore(_db);
+        store.Record(7, "ORDER-1", "149.00", "USD", Now, captureId: "CAP-1");
+        store.Record(7, "ORDER-2", "149.00", "USD", Now.AddDays(30), captureId: "CAP-2");
+        Assert.Equal(2, store.OpenCaptures(Now.AddDays(31)).Count);
+
+        Assert.True(store.Revoke("ORDER-2", Now.AddDays(32)));
+        Assert.False(store.Revoke("ORDER-2", Now.AddDays(33)));              // already ended
+        Assert.Equal(Now.AddYears(1), store.ActiveUntil(7, Now.AddDays(34))); // the first still runs
+
+        store.Revoke("ORDER-1", Now.AddDays(35));
+        Assert.Null(store.ActiveUntil(7, Now.AddDays(36)));
+        Assert.Empty(store.OpenCaptures(Now.AddDays(36)));
+    }
+
+    [Fact]
     public void The_price_is_149_unless_configured_and_a_typo_cannot_make_it_free()
     {
         string P(string? v) => Pro.PriceFrom(new Microsoft.Extensions.Configuration.ConfigurationBuilder()
