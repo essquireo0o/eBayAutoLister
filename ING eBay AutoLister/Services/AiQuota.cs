@@ -545,10 +545,14 @@ public static class AiQuota
             // it. GetService, not GetRequiredService — a build with no UserStore has nobody to
             // exempt, which is the right answer rather than a crash.
             var users = sp.GetService<UserStore>();
+            // Pro accounts (a paid, unexpired ProStore row) are unlimited too — same hook, still counted.
+            var pro = sp.GetService<ProStore>();
             Func<long, bool>? unlimited =
-                unlimitedEmails.Count > 0 && users is not null
-                    ? id => users.Find(id) is { } account
-                            && unlimitedEmails.Contains(UserStore.Normalize(account.Email) ?? "")
+                (unlimitedEmails.Count > 0 && users is not null) || pro is not null
+                    ? id => (pro?.IsActive(id) ?? false)
+                            || (users is not null && unlimitedEmails.Count > 0
+                                && users.Find(id) is { } account
+                                && unlimitedEmails.Contains(UserStore.Normalize(account.Email) ?? ""))
                     : null;
 
             return new AiQuotaGate(

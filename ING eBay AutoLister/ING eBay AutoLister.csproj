@@ -135,6 +135,8 @@
     <EmbeddedResource Include="wwwroot\analytics.js" />
     <Content Remove="wwwroot\blog-link.js" />
     <EmbeddedResource Include="wwwroot\blog-link.js" />
+    <Content Remove="wwwroot\pro.js" />
+    <EmbeddedResource Include="wwwroot\pro.js" />
     <EmbeddedResource Include="wwwroot\index.html" />
     <EmbeddedResource Include="wwwroot\reauth.html" />
     <EmbeddedResource Include="wwwroot\style.css" />

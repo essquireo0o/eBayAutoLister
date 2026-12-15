@@ -263,6 +263,8 @@ PerUserData.AddUserScope(builder);
 // the eleven endpoints that reach it, and a person who runs out is told when the next ones arrive.
 // A no-op in the desktop build, where the seller is spending their own key. See AiQuota.
 AiQuota.AddAiQuota(builder);
+// ING Listing Engine Pro: one price, paid through PayPal, lifts the daily AI limit. Hosted only.
+Pro.AddPro(builder);
 // What every live sold-comps lookup has to get past first. The lookups run on a paid, finite,
 // non-refilling 50,000 API calls shared with the bulk collector, so an unmetered endpoint spends
 // the owner's stock of them on a stranger's say-so — and unlike the AI key, it is the owner's
@@ -870,6 +872,7 @@ HostedAuth.UseSignedInUser(app);
 HostedAuth.RequireSignIn(app);
 HostedAuth.MapAccountEndpoints(app);
 Blog.MapBlog(app);
+Pro.MapPro(app);
 
 // Stripe keys are configured via the Settings page and stored in credentials.json
 
