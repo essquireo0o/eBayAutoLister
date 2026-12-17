@@ -1470,7 +1470,10 @@
     on('btn-table-view', 'click', () => setViewMode('table'));
 
     document.querySelectorAll('.nav-item').forEach(btn => {
-      btn.addEventListener('click', () => navigateTo(btn.dataset.page || 'dashboard'));
+      btn.addEventListener('click', () => {
+        if (btn.dataset.action === 'phonecam') { openPhoneCamera(); return; }
+        navigateTo(btn.dataset.page || 'dashboard');
+      });
     });
 
     window.addEventListener('hashchange', () => {
@@ -24313,6 +24316,60 @@
         action: { label: 'Try again', onClick: saveDraftLocal },
       });
     }
+  }
+
+  // ── Phone camera (QR) ────────────────────────────────────────
+  // Hosted twin of the desktop Photo Box phone link: scan the QR, take a photo on the phone, and it
+  // arrives here and goes straight into the AI listing.
+  let phoneCamTimer = null;
+  // The desktop build has the Photo Box for this; only the hosted site needs the door.
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) document.getElementById('nav-phonecam')?.setAttribute('hidden', '');
+  async function openPhoneCamera() {
+    navigateTo('ai');
+    document.getElementById('phonecam-modal')?.remove();
+    clearInterval(phoneCamTimer);
+    const box = document.createElement('div');
+    box.id = 'phonecam-modal';
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center';
+    box.innerHTML = '<div style="background:#fff;color:#111;border-radius:18px;padding:26px;max-width:380px;width:92%;text-align:center;font:16px system-ui">' +
+      '<h2 style="margin:0 0 6px">Use your phone as the camera</h2>' +
+      '<p style="margin:0 0 12px;color:#444">Scan with your phone camera, tap <b>Take photo</b>, and the AI lists it here.</p>' +
+      '<div id="pc-qr" style="width:240px;height:240px;margin:0 auto">Making link…</div>' +
+      '<p id="pc-status" style="margin:12px 0 4px;font-weight:600">Waiting for a photo…</p>' +
+      '<p id="pc-url" style="margin:0 0 14px;font-size:12px;color:#666;word-break:break-all"></p>' +
+      '<button id="pc-close" class="btn btn-ghost" type="button">Close</button></div>';
+    document.body.appendChild(box);
+    const close = () => { clearInterval(phoneCamTimer); box.remove(); };
+    box.querySelector('#pc-close').onclick = close;
+    let link;
+    try {
+      const r = await fetch('/api/phonelink/new', { method: 'POST' });
+      if (!r.ok) throw new Error(String(r.status));
+      link = await r.json();
+    } catch (e) { box.querySelector('#pc-qr').textContent = 'Could not make a link. Sign in again and retry.'; return; }
+    box.querySelector('#pc-qr').innerHTML = link.qrSvg;
+    const svg = box.querySelector('#pc-qr svg'); if (svg) { svg.style.width = '240px'; svg.style.height = '240px'; }
+    box.querySelector('#pc-url').textContent = link.url;
+    let seen = 0;
+    phoneCamTimer = setInterval(async () => {
+      if (!document.body.contains(box)) { clearInterval(phoneCamTimer); return; }
+      try {
+        const p = await fetch('/api/phonelink/' + link.token + '/poll');
+        if (p.status === 404) { box.querySelector('#pc-status').textContent = 'Link expired. Close and open it again.'; clearInterval(phoneCamTimer); return; }
+        const { count } = await p.json();
+        while (seen < count) {
+          const img = await fetch('/api/phonelink/' + link.token + '/photo/' + seen);
+          if (!img.ok) break;
+          const blob = await img.blob();
+          seen++;
+          box.querySelector('#pc-status').textContent = 'Got photo ' + seen + ' ✓ Listing it…';
+          nlLoadFile(new File([blob], 'phone-' + seen + '.jpg', { type: blob.type || 'image/jpeg' }), 'Phone camera photo');
+          close();
+          toast('Photo from your phone is being listed');
+          return;
+        }
+      } catch { /* try again on the next tick */ }
+    }, 1500);
   }
 
   // ── New AI Listing modal ─────────────────────────────────────

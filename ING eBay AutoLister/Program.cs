@@ -872,6 +872,7 @@ HostedAuth.UseSignedInUser(app);
 HostedAuth.RequireSignIn(app);
 HostedAuth.MapAccountEndpoints(app);
 Blog.MapBlog(app);
+PhoneLink.MapPhoneLink(app);
 Pro.MapPro(app);
 
 // Stripe keys are configured via the Settings page and stored in credentials.json

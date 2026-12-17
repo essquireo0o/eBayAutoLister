@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_thirteen_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_fifteen_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -413,7 +413,9 @@ public class HostedEndpointAuditTests : IDisposable
         // dashboard's GitHub programs table, added 2026-10-01.
         // The public blog (2026-12-14): /blog, /blog/{slug}, /api/blog/count and /sitemap.xml serve
         // only articles HeyCatch has already published. No seller data is reachable through them.
-        Assert.Equal(13, open);
+        // The phone camera link (2026-12-17): /c/{token} (a page with one button) and the photo POST. The
+        // token is minted by a signed-in seller; it can only add a photo to that one inbox.
+        Assert.Equal(15, open);
     }
 
     /// <summary>
