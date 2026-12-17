@@ -45,7 +45,7 @@ export const fx={
 };
 const click=sel=>async p=>{await p.click(sel);await p.waitForTimeout(800)};
 export const shots=[
- {name:'dashboard',url:'',act:async p=>{await p.evaluate(()=>{const h=[...document.querySelectorAll('h2,strong,p,div,span')].find(e=>e.textContent.trim()==='Get started');h?.closest('section,div[id]')?.remove()});await p.waitForTimeout(1500);await p.mouse.move(700,500);await p.mouse.wheel(0,170);await p.waitForTimeout(1500)}},
+ {name:'dashboard',url:'',act:async p=>{await p.evaluate(()=>{const h=[...document.querySelectorAll('h2,strong,p,div,span')].find(e=>e.textContent.trim()==='Get started');h?.closest('section,div[id]')?.remove()});await p.waitForTimeout(1500);await p.evaluate(()=>{scrollTo(0,0);document.querySelectorAll('*').forEach(e=>{if(e.scrollTop)e.scrollTop=0})});await p.waitForTimeout(1500)}},
  {name:'listings-table',url:'#listings',act:click('#btn-table-view')},
  {name:'money-made',url:'#earnings'},
  {name:'tax-pack',url:'#tax'},
