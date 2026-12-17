@@ -1856,6 +1856,15 @@ public class EbayService(
             if (NeedP() && PickDefaultPolicyId(found.PaymentPolicies)     is { } p) { req.PaymentPolicyId     = p; patch.EbayPaymentPolicyId     = p; chosen.Add("payment"); }
             if (NeedR() && PickDefaultPolicyId(found.ReturnPolicies)      is { } r) { req.ReturnPolicyId      = r; patch.EbayReturnPolicyId      = r; chosen.Add("returns"); }
 
+            // The account has none of a kind: opt in to policy management and create a sensible default.
+            if (NeedF() && string.IsNullOrWhiteSpace(req.FulfillmentPolicyId) || NeedP() && string.IsNullOrWhiteSpace(req.PaymentPolicyId) || NeedR() && string.IsNullOrWhiteSpace(req.ReturnPolicyId))
+            {
+                await OptInToPolicyManagementAsync();
+                if (string.IsNullOrWhiteSpace(req.FulfillmentPolicyId) && NeedF() && await CreateDefaultPolicyAsync("fulfillment_policy", "fulfillmentPolicyId") is { } nf) { req.FulfillmentPolicyId = nf; patch.EbayFulfillmentPolicyId = nf; chosen.Add("shipping (created)"); }
+                if (string.IsNullOrWhiteSpace(req.PaymentPolicyId)     && NeedP() && await CreateDefaultPolicyAsync("payment_policy", "paymentPolicyId")         is { } np) { req.PaymentPolicyId = np; patch.EbayPaymentPolicyId = np; chosen.Add("payment (created)"); }
+                if (string.IsNullOrWhiteSpace(req.ReturnPolicyId)      && NeedR() && await CreateDefaultPolicyAsync("return_policy", "returnPolicyId")           is { } nr) { req.ReturnPolicyId = nr; patch.EbayReturnPolicyId = nr; chosen.Add("returns (created)"); }
+            }
+
             if (chosen.Count > 0)
             {
                 creds.Save(patch);
@@ -1868,6 +1877,49 @@ public class EbayService(
             // Never turn a lookup hiccup into a different failure: fall through to the normal check.
             log.Add("Warning", "Could not look up business policies automatically", ex.Message);
         }
+    }
+
+    private async Task OptInToPolicyManagementAsync()
+    {
+        try
+        {
+            var client = httpClientFactory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await GetOrRefreshTokenAsync());
+            var res = await client.PostAsync($"{BaseUrl}/sell/account/v1/program/opt_in",
+                new StringContent("{\"programType\":\"SELLING_POLICY_MANAGEMENT\"}", System.Text.Encoding.UTF8, "application/json"));
+            log.Add("Info", "Policy management opt-in", $"HTTP {(int)res.StatusCode}");
+        }
+        catch (Exception ex) { log.Add("Warning", "Policy management opt-in failed", ex.Message); }
+    }
+
+    /// <summary>Creates a plain default policy (free USPS Priority, 30-day returns, immediate pay) and returns its id.</summary>
+    private async Task<string?> CreateDefaultPolicyAsync(string kind, string idField)
+    {
+        try
+        {
+            var client = httpClientFactory.CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await GetOrRefreshTokenAsync());
+            client.DefaultRequestHeaders.Add("X-EBAY-C-MARKETPLACE-ID", "EBAY_US");
+            const string cat = "\"categoryTypes\":[{\"name\":\"ALL_EXCLUDING_MOTORS_VEHICLES\"}],\"marketplaceId\":\"EBAY_US\"";
+            var body = kind switch
+            {
+                "payment_policy" => "{\"name\":\"ING default payment\"," + cat + ",\"immediatePay\":true}",
+                "return_policy" => "{\"name\":\"ING default returns\"," + cat + ",\"returnsAccepted\":true,\"returnPeriod\":{\"value\":30,\"unit\":\"DAY\"},\"refundMethod\":\"MONEY_BACK\",\"returnShippingCostPayer\":\"BUYER\"}",
+                _ => "{\"name\":\"ING default shipping\"," + cat + ",\"handlingTime\":{\"value\":1,\"unit\":\"DAY\"},\"shippingOptions\":[{\"optionType\":\"DOMESTIC\",\"costType\":\"FLAT_RATE\",\"shippingServices\":[{\"sortOrder\":1,\"shippingCarrierCode\":\"USPS\",\"shippingServiceCode\":\"USPSPriority\",\"freeShipping\":true}]}]}",
+            };
+            var res = await client.PostAsync($"{BaseUrl}/sell/account/v1/{kind}", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+            var txt = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+            {
+                log.Add("Warning", $"Could not create default {kind}", $"HTTP {(int)res.StatusCode} {txt[..Math.Min(300, txt.Length)]}");
+                return null;
+            }
+            using var doc = JsonDocument.Parse(txt);
+            var id = doc.RootElement.TryGetProperty(idField, out var v) ? v.GetString() : null;
+            log.Add("Info", $"Created default {kind}", id ?? "(no id)");
+            return id;
+        }
+        catch (Exception ex) { log.Add("Warning", $"Could not create default {kind}", ex.Message); return null; }
     }
 
     public async Task<string> CreateListingAsync(PostListingRequest req, string? userToken)
