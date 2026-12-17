@@ -9,7 +9,7 @@ All screenshots use invented sample products and numbers. The desktop interface 
 - [Create listings](#create-listings): [AI listing creator](#ai-listing-creator), [Listing editor](#listing-editor), [Pricing tools](#pricing-tools), [Item specifics autofill and readiness](#item-specifics-autofill-and-readiness), [Drafts](#drafts-and-autosave), [Cross-listing](#cross-listing)
 - [Photos](#photos): [Photo library](#photo-library), [Photo editor](#photo-editor)
 - [Manage inventory](#manage-inventory): [Listings dashboard](#listings-dashboard), [Price Position](#price-position), [Offers to Watchers](#offers-to-watchers), [Rescue Aging Stock](#rescue-aging-stock), [Recover Lost Sales](#recover-lost-sales), [Ad Rate Advisor](#ad-rate-advisor), [Ship Smart](#ship-smart), [Listing Copilot](#listing-copilot)
-- [Find what to sell](#find-what-to-sell): [Opportunity Finder](#opportunity-finder), [Deal Radar](#deal-radar), [Snap and Source](#snap-and-source), [Under-market auction finder](#under-market-auction-finder), [Lot Analyzer](#lot-analyzer), [Rising Now](#rising-now), [Spend My Budget](#spend-my-budget)
+- [Find what to sell](#find-what-to-sell): [Opportunity Finder](#opportunity-finder), [Local Deals](#local-deals), [Deal Radar](#deal-radar), [Snap and Source](#snap-and-source), [Under-market auction finder](#under-market-auction-finder), [Lot Analyzer](#lot-analyzer), [Rising Now](#rising-now), [Spend My Budget](#spend-my-budget), [Where to Sell](#where-to-sell)
 - [Know your numbers](#know-your-numbers): [Money Made](#money-made), [Tax Pack](#tax-pack), [Store Plan](#store-plan), [Restock List](#restock-list), [Deal Pipeline](#deal-pipeline)
 - [Setup](#setup): [Settings](#settings), [Requirements](#requirements-and-data-storage)
 
@@ -159,6 +159,12 @@ Scans your account read-only and proposes changes you approve one list at a time
 
 The Opportunity Finder sweeps several categories of real eBay sold history at once, keeps products with a real margin and real demand, and hunts for where each can be bought today. Add a ZIP code to include Craigslist and Facebook Marketplace supply as well as eBay. Resale prices are sold comps, never asking prices; profit subtracts eBay's fee and the shipping buyers paid; **max to pay** is the break-even price. Insight cards show high sell-through products, low-competition niches, pricing recommendations and seasonal demand. The **Supplier File Analyzer** reads a wholesale price list or a photo of one, extracts every product and cost and estimates dropship profit against sold comps. Connecting your own Terapeak login is optional.
 
+### Local Deals
+
+![Local deals from Craigslist and Facebook Marketplace priced against eBay sold comps](screenshots/local-deals.png)
+
+With a ZIP code and radius, the Opportunity Finder searches Craigslist and Facebook Marketplace nearby and prices each result against eBay sold comps: asking price, net profit, ROI, days to cash, the most to pay and a suggested offer. **What to say** helps with the negotiation and **Track** adds the deal to the [Deal Pipeline](#deal-pipeline). Facebook results need your own connected session.
+
 ### Deal Radar
 
 ![Deal Radar feed](screenshots/deal-radar.png)
@@ -187,13 +193,19 @@ This screen opens from `http://localhost:9332/#lots` (it is not in the sidebar).
 
 ![Rising Now](screenshots/rising-now.png)
 
-Measures each product's sold price and sale velocity against the window before it and ranks what is climbing, with the most you can pay today and the upside per unit if the climb holds. A trend is a measurement of the past, not a promise.
+Measures each product's sold price and sale velocity against the window before it and ranks what is climbing, with the most you can pay today and the upside per unit if the climb holds. A trend is a measurement of the past, not a promise. The screen opens from `http://localhost:9332/#trends`.
 
 ### Spend My Budget
 
 ![Spend My Budget](screenshots/spend-my-budget.png)
 
 Enter your cash and get the exact basket of deals (from your latest local scan plus tracked deals) that maximises profit, what that beats compared with simply buying the top deal, how long each dollar is tied up and what the next slice of cash would buy.
+
+### Where to Sell
+
+![Where to Sell comparing take-home on eBay, Facebook Marketplace, Craigslist and Mercari](screenshots/where-to-sell.png)
+
+Compares what you would keep for one item on each venue after fees, shipping and packaging. eBay is priced from sold history and local venues from current asking prices, and a venue with no data says so. Opens at `http://localhost:9332/#wheretosell`.
 
 ---
 
@@ -209,7 +221,7 @@ Net profit this month and all time, average per sale, return on money spent, mar
 
 ![Tax Pack](screenshots/tax-pack.png)
 
-Estimates how much to set aside for federal income tax at a bracket you choose, adds self-employment tax automatically, and shows the IRS estimated-payment windows. Planning estimates only; it is not tax advice.
+Estimates how much to set aside for federal income tax at a bracket you choose, adds self-employment tax automatically, and shows the IRS estimated-payment windows. It exports a Schedule C summary or every sale as CSV. Planning estimates only; it is not tax advice.
 
 ### Store Plan
 

@@ -21,6 +21,7 @@
    - [Listings dashboard](#listings-dashboard-manage-your-live-ebay-inventory)
    - [Photo library, background remover and photo editor](#photo-library-ebay-background-remover-and-photo-editor)
    - [Opportunity Finder](#opportunity-finder-ebay-price-research-and-sourcing)
+   - [Local Deals](#local-deals-find-things-to-flip-near-you)
    - [Deal Radar](#deal-radar-saved-searches-that-run-themselves)
    - [Snap and Source](#snap-and-source-buy-or-pass-in-seconds)
    - [Under-market auction finder](#under-market-auction-finder-ebay-sniper-research)
@@ -33,6 +34,7 @@
    - [Ad Rate Advisor](#ad-rate-advisor-promoted-listings-without-overpaying)
    - [Ship Smart](#ship-smart-real-shipping-costs)
    - [Listing Copilot](#listing-copilot-fix-the-whole-account)
+   - [Where to Sell](#where-to-sell-ebay-facebook-marketplace-craigslist-or-mercari)
    - [Money Made](#money-made-profit-tracking)
    - [Tax Pack](#tax-pack-set-aside-and-estimated-payments)
    - [Store Plan](#store-plan-which-ebay-store-tier-is-cheapest)
@@ -41,7 +43,7 @@
    - [Settings and connections](#settings-connection-checks-and-fee-profile)
    - [Cross-listing](#cross-listing-facebook-marketplace-mercari-and-amazon)
 4. [Who it is for](#who-it-is-for)
-5. [Why ING Listing Engine](#why-ing-listing-engine)
+5. [Why ING Listing Engine](#why-ing-listing-engine) and [how it compares](#how-it-compares)
 6. [System requirements](#system-requirements)
 7. [First-time setup](#first-time-setup)
 8. [Privacy and security](#privacy-and-security)
@@ -94,6 +96,8 @@ The **AI Listing** page is the heart of the **eBay auto lister**. There are seve
 
 Because it is an **AI product description generator** that understands eBay, it writes titles that use the available 80 characters, structured HTML descriptions with spec tables, and honest condition notes. You review everything before anything is published.
 
+Each route ends in the same editor, so it does not matter whether a listing began as a model number, a supplier link or a photo of a box on your bench. Drafts live in their own tabs, **Save Draft** keeps them on your computer and autosave protects unfinished work if the app restarts.
+
 ### Listing editor built for eBay
 
 [![Listing editor showing title, subtitle, category, condition and photo slots filled in by AI](docs/screenshots/listing-editor.png)](docs/FEATURES.md#listing-editor)
@@ -104,17 +108,23 @@ The editor mirrors what eBay needs: title with a live character counter, subtitl
 
 Pricing has one-click markup buttons (+20% to +200%) and a **take-home** calculator that subtracts your cost, shipping label and eBay fees so you know what each sale really earns before you list.
 
+Fixed-price listing options, shipping package, handling time and your business policies sit in the same form, and your saved **listing defaults** pre-fill the fields that rarely change. For anyone coming from the standard eBay listing form, the structure is familiar; the difference is that most of it arrives already filled in.
+
 ### eBay item specifics autofill and pre-publish readiness score
 
 [![Item specifics panel with required and recommended fields, suggestions and the readiness score](docs/screenshots/item-specifics-autofill.png)](docs/FEATURES.md#item-specifics-autofill-and-readiness)
 
 Missing **item specifics** are one of the most common reasons listings get fewer views. The editor asks eBay which specifics your category requires or recommends, shows them as labeled fields (dropdowns where eBay allows only certain values), and offers suggestions taken from your own title, description and identifiers, each with its source, so nothing is filled in silently. A **readiness score** (for example 94, "Excellent") sits above the Publish button and lists what is blocking the listing or costing you sales.
 
+Suggestions are graded by confidence, and **Fill from my listing** only applies the high and medium ones. A value you typed yourself is left alone unless eBay would reject it. The score is advisory, so you can still publish past a warning when you know better than the checklist.
+
 ### Listings dashboard: manage your live eBay inventory
 
 [![Listings table of active eBay listings with price, quantity, SKU, status, category, watchers and edit buttons](docs/screenshots/listings-table.png)](docs/FEATURES.md#listings-dashboard)
 
 Connect your account and the dashboard loads your active listings as photo cards or a sortable table: price, quantity, SKU, listing ID, status, category, last updated and watcher count, with one-click **Edit** and a link to the live eBay page. Summary tiles show active listings, inventory quantity, catalog value and items that need review, and a Recent Activity feed records what the app has done.
+
+A search box finds any listing by title, SKU, listing ID or category, and the dashboard adds three quick starts: find sourcing opportunities, create a new AI listing, or **Roll the Dice** across categories when you have no keyword in mind. Before you connect eBay it shows sample listings so you can look around.
 
 ### Photo library, eBay background remover and photo editor
 
@@ -126,11 +136,23 @@ The **Photo Library** keeps your own real photos organised by product model. Sho
 
 The built-in **photo editor** includes crop with a rule-of-thirds grid, rotate and flip, adjustments, filters, text, shapes, freehand drawing, erase, blur and background removal, with undo and redo. You can also pair an iPhone with the app from Settings and use it as a camera, and an optional AI image generator (a local Stable Diffusion server or OpenAI) can draw a product picture when you have none.
 
+Keeping one folder per model pays off for anyone selling the same used items repeatedly, such as electronics, tools, cameras or parts: the photos are taken once, stay yours and are one click away the next time that model comes in.
+
 ### Opportunity Finder: eBay price research and sourcing
 
 [![Opportunity Finder showing profitable resale candidates priced against real eBay sold comps](docs/screenshots/opportunity-finder.png)](docs/FEATURES.md#opportunity-finder)
 
 Before you buy or list, know whether it is worth it. The **Opportunity Finder** sweeps categories of real **eBay sold-comp** history, keeps only products with real margin and real demand, and then looks for where each one can be bought today (eBay, plus Craigslist and Facebook Marketplace when you add a ZIP code). Profit subtracts eBay's final value fee and shipping, and each row shows the most you can pay and still make money. A **Supplier File Analyzer** reads a wholesale price list or a photo of one and prices every line against sold data. It is a practical **Terapeak alternative** for quick pricing decisions, and it can also use your own Terapeak login when you connect one.
+
+Insight panels highlight high sell-through products, low-competition niches, pricing recommendations and seasonal demand, so **eBay product research** starts from evidence about what has actually sold rather than from a hunch.
+
+### Local Deals: find things to flip near you
+
+[![Local deals from Craigslist and Facebook Marketplace priced against eBay sold comps with net profit, ROI and maximum price to pay](docs/screenshots/local-deals.png)](docs/FEATURES.md#local-deals)
+
+Add a ZIP code and a distance in the Opportunity Finder and the app searches **Craigslist and Facebook Marketplace** around you, then prices each find against eBay sold comps. Every row shows what the seller is asking, your net profit after fees, how many days until the cash comes back and the most you should pay. It is **retail arbitrage and local flipping software** in one table.
+
+Filter to deals that clear a profit floor or are backed by real sold data, use **What to say** for help negotiating, and press **Track** to move a deal into the pipeline. Facebook results need your own connected Facebook session.
 
 ### Deal Radar: saved searches that run themselves
 
@@ -138,11 +160,15 @@ Before you buy or list, know whether it is worth it. The **Opportunity Finder** 
 
 Save a search (what, where, how far, and the smallest profit worth driving for) and **Deal Radar** re-runs it on a schedule, prices every result against sold comps and alerts your desktop when something clears your bar. Quiet hours silence the notification but never the scan, so overnight finds are waiting at breakfast.
 
+This is deal alerting for resellers who cannot refresh classifieds all day. Each alert carries the ask, the likely resale price, net profit, return on investment and the most to pay, and can be dismissed or added to the Deal Pipeline.
+
 ### Snap and Source: buy or pass in seconds
 
 [![Snap and Source page giving a BUY or PASS verdict with resale price, net after fees and max price to pay](docs/screenshots/snap-and-source.png)](docs/FEATURES.md#snap-and-source)
 
 Standing in a shop or looking at a marketplace link? Paste the link or snap a photo, add the asking price and get a one-word answer, **BUY or PASS**, with the resale price, what is left after eBay fees and shipping, and the most you can pay. Leave the price blank to get the maximum price instead. It uses the same sold comps and fee profile as the rest of the app, and it reports how many comparable sales back the verdict.
+
+The verdict also shows the break-even price and roughly how long the cash will be tied up. Correct the product name if the photo was read wrong and price it again, which matters when two similar models sell for very different money.
 
 ### Under-market auction finder (eBay sniper research)
 
@@ -150,11 +176,15 @@ Standing in a shop or looking at a marketplace link? Paste the link or snap a ph
 
 The shortest flip is buying on eBay and relisting at market. This screen finds live auctions and Buy It Nows priced under the sold median and gives each a **maximum bid** that still leaves your target profit after fees and shipping. It is a research tool: it shows you the number, and you place the bid yourself on eBay.
 
+Leave the search box empty and it looks for products you have already sold before. Auctions that are still many hours from closing are set aside as too early to price, because their current bid says little about where they will finish.
+
 ### Lot Analyzer: should you buy this pallet?
 
 [![Lot Analyzer verdict BUY IT with net profit, break-even price and per-line resale values](docs/screenshots/lot-analyzer.png)](docs/FEATURES.md#lot-analyzer)
 
 Paste a manifest (or drop a CSV, text file or photo of one), enter the asking price, and every line is priced against sold comps with its own fees and shipping. You get net profit, the highest price at which the lot is still a buy, and the few lines that carry most of the value, which are the ones to inspect before you pay.
+
+This is a **liquidation pallet profit calculator** for return lots and wholesale manifests. The manifest "retail value" is shown for context only, never used as the resale price. The screen is not in the sidebar; open `http://localhost:9332/#lots`.
 
 ### Rising Now: buy before prices climb
 
@@ -162,11 +192,15 @@ Paste a manifest (or drop a CSV, text file or photo of one), enter the asking pr
 
 Because the sold-comp database records a price and date on every sale, the app can measure which products are selling for more, and more often, than a window ago. Each trend shows the maximum you can pay today and what the climb is worth per unit if it holds.
 
+The same measurement powers the **Market Pulse** card on the dashboard. A trend describes the past and is not a promise, so the screen shows how many dated sales stand behind each number. It opens at `http://localhost:9332/#trends`.
+
 ### Spend My Budget: the best basket for your cash
 
 [![Spend My Budget picks the combination of deals that earns the most profit for a given amount of cash](docs/screenshots/spend-my-budget.png)](docs/FEATURES.md#spend-my-budget)
 
 You have a number in your pocket. The best deal on the board may eat the whole budget and block two smaller ones that earn more together. **Spend My Budget** solves for the exact set of deals that maximises profit, shows what that beats, how long each dollar is tied up and what the next slice of cash would buy.
+
+Hold some cash back, require your money returned within a set time, or include deals you have already tracked. It works from your latest local scan plus the Deal Pipeline, so run a search first.
 
 ### Price Position: are you behind cheaper listings?
 
@@ -174,11 +208,15 @@ You have a number in your pocket. The best deal on the board may eat the whole b
 
 Sold comps tell you what buyers paid; **Price Position** shows what buyers are looking at. For each live listing it pulls competing listings, ranks you on delivered price (item plus shipping), and says what price would put you at the front of the shelf and whether your break-even allows it.
 
+The screen is read-only and is worth checking before you pay for ads or cut prices: if a listing is already the cheapest on the shelf and still not selling, price is probably not the problem.
+
 ### Offers to Watchers: turn watchers into buyers
 
 [![Offers to Watchers sizing private discounts for listings that have watchers](docs/screenshots/offers-to-watchers.png)](docs/FEATURES.md#offers-to-watchers)
 
 The app finds listings people are watching and sizes a private discount for each, deep enough to close and never below your break-even plus the profit you want to keep. Your public price does not change, and nothing is sent until you confirm.
+
+You see watchers, listing age, market price, suggested discount, what the buyer would pay and what you would keep, side by side. Preview the offers before sending; eBay decides which listings are eligible.
 
 ### Rescue Aging Stock and recover lost sales
 
@@ -188,11 +226,15 @@ Find the listings where your money has been sitting for months and get a dated l
 
 [![Recover Lost Sales page for unsold ended listings with relist prices and second chance offers](docs/screenshots/lost-sales-relist.png)](docs/FEATURES.md#recover-lost-sales)
 
+Only the price drop due today is ever sent to eBay, and only when you apply it. Later steps remain a plan you can change, and suggested bundles are yours to list. **Recover Lost Sales** opens at `http://localhost:9332/#relist`.
+
 ### Ad Rate Advisor: Promoted Listings without overpaying
 
 [![Ad Rate Advisor comparing promoted listings ad rates to margin for each listing](docs/screenshots/ad-rate-advisor.png)](docs/FEATURES.md#ad-rate-advisor)
 
 Promoted Listings fees are charged on the whole sale, shipping included. The advisor checks each ad rate against your actual margin, finds the rate that leaves the most money after eBay's cut and flags listings where the fee is larger than the profit.
+
+eBay publishes no API for the ad rate a listing currently runs, so you tell the app your rate. The expected lift in sales is labelled as a model estimate rather than presented as fact.
 
 ### Ship Smart: real shipping costs
 
@@ -200,11 +242,23 @@ Promoted Listings fees are charged on the whole sale, shipping included. The adv
 
 Instead of one flat shipping figure, **Ship Smart** estimates the actual box from a title or your weight and dimensions, calculates dimensional weight and prices carrier services across the country from your ZIP code. A leak scan compares the real label cost with the figure your profit numbers have been assuming. Rates are calibrated estimates, not live carrier quotes.
 
+It also compares ways of charging, such as flat or free shipping, by what you keep and what you risk on a far-away buyer. Accurate postage is the difference between a profitable flip and a loss on heavy items.
+
 ### Listing Copilot: fix the whole account
 
 [![Listing Copilot scanning policies, categories and listing copy across the whole eBay account](docs/screenshots/listing-copilot.png)](docs/FEATURES.md#listing-copilot)
 
 Scan your account read-only and review every proposed change before anything is applied: tidy near-duplicate business policy names, spot missing or catch-all categories, and let the AI rewrite titles, subtitles, descriptions and empty item specifics in one pass. Rewrites are saved as eBay drafts that you publish yourself.
+
+This is **bulk eBay listing optimisation** for existing inventory rather than new items: useful for an older store full of short titles, missing secondary categories and policies named "copy of copy". Pick individual listings or rewrite them all.
+
+### Where to Sell: eBay, Facebook Marketplace, Craigslist or Mercari?
+
+[![Where to Sell comparing take-home money on eBay, Facebook Marketplace, Craigslist and Mercari for one item](docs/screenshots/where-to-sell.png)](docs/FEATURES.md#where-to-sell)
+
+The highest price is not always the most money. **Where to Sell** takes one item and compares what you would keep on each venue after selling fees, shipping and packaging: eBay priced from sold history, local venues from what nearby sellers are currently asking. Where it has no price data it says so and shows the price you would need to beat eBay.
+
+It helps you decide what to ship and what to hand over for cash. Open it at `http://localhost:9332/#wheretosell`.
 
 ### Money Made: profit tracking
 
@@ -212,11 +266,15 @@ Scan your account read-only and review every proposed change before anything is 
 
 **Money Made** reports money already in the bank rather than forecasts: net profit this month and all time, average per sale, return on money spent, margin, gross sales and eBay fees, with a monthly profit chart and a per-sale table. Your sales sync automatically once eBay is connected, and you can log a flip by hand.
 
+It works as a simple **eBay profit calculator and bookkeeping view**: enter what you paid for each SKU and revenue turns into true profit. Use **Log a Flip** for local cash sales that never touched eBay.
+
 ### Tax Pack: set-aside and estimated payments
 
 [![Tax Pack showing the amount to set aside, federal and self-employment tax estimates and payment windows](docs/screenshots/tax-pack.png)](docs/FEATURES.md#tax-pack)
 
 The **Tax Pack** estimates how much of your profit to set aside for federal and self-employment tax at the rate you choose and shows the IRS estimated-payment windows. These are estimates to plan with, not tax advice.
+
+Export a **Schedule C summary** or every individual sale as CSV to hand to your accountant or spreadsheet.
 
 ### Store Plan: which eBay Store tier is cheapest
 
@@ -224,11 +282,15 @@ The **Tax Pack** estimates how much of your profit to set aside for federal and 
 
 Store subscriptions are billed every month whether you sell or not. **Store Plan** costs every published US tier against your listing counts and tells you which plan saves the most over a year. It changes nothing on eBay; you switch plans on eBay's own Store page.
 
+Enter the plan you are on today and whether you pay monthly or annually, and the comparison shows the cheapest tier at your current listing count, or at a different count you are planning for.
+
 ### Restock List: what to buy again
 
 [![Restock List ranking proven sellers to buy again and slow lines not to reorder](docs/screenshots/restock-list.png)](docs/FEATURES.md#restock-list)
 
 Built from your own completed sales, the **Restock List** shows what to go and buy again, what is sitting idle with nothing listed, and what not to buy again.
+
+Products are ranked by what each earns per month, return on cash or profit per unit, so a cheap item that sells often is not buried under one expensive sale.
 
 ### Deal Pipeline: track money in motion
 
@@ -236,15 +298,21 @@ Built from your own completed sales, the **Restock List** shows what to go and b
 
 Track a deal from the moment you spot it: expected profit, what you paid, when it went live and what it actually earned. The board shows how much money is out in the world and which deal is costing you by sitting still. It is your own record and never touches eBay.
 
+Over time it also compares what you projected with what you actually made, which shows how far to trust your own buying estimates.
+
 ### Settings, connection checks and fee profile
 
 [![Settings page with connection checks, required setup, optional extras, fee profile and listing defaults](docs/screenshots/settings.png)](docs/FEATURES.md#settings)
 
 **Settings** has one-click connection tests (eBay token, an authenticated API call, saved browser logins and the comps service), required setup, optional extras, a **fee profile** so every profit figure uses your real fee assumptions, and **listing defaults** (postal code, handling time, package size and seller policies) that pre-fill every new listing.
 
+Connection tests report which link is broken (a lapsed eBay sign-in, a refused key or an unreachable service) so you know what to fix. The same page holds optional iPhone camera pairing and AI photo generation.
+
 ### Cross-listing: Facebook Marketplace, Mercari and Amazon
 
 The listing editor includes a cross-listing export that rewrites a finished eBay listing for Facebook Marketplace, Mercari and Amazon, adjusting titles, conditions and descriptions to each site's rules and re-deriving prices so your take-home stays the same after their fees. See the [feature guide](docs/FEATURES.md#cross-listing) for details.
+
+The export produces text and CSV for you to use on those sites; it does not log in to them or post on your behalf.
 
 ---
 
@@ -264,7 +332,19 @@ The listing editor includes a cross-listing export that rewrites a finished eBay
 - **Runs on your PC:** the Windows app keeps your settings and listing database on your computer in `%LOCALAPPDATA%\ING AutoLister`.
 - **Honest limits:** shipping rates are estimates, market prices are drawn from sold comparables and are not guarantees, and tax figures are estimates, not advice.
 
-Other products cover parts of this space (listing tools, research suites and cross-posting services), each with its own strengths. If you only need a single capability, a specialist tool may suit you; ING Listing Engine is aimed at sellers who want the AI-listing, research and reporting workflow in one place.
+## How it compares
+
+An honest summary of where this app fits and where something else may serve you better.
+
+| If you use | It is good at | What ING Listing Engine adds | Choose the other if |
+|---|---|---|---|
+| eBay's own listing form and Seller Hub | Free, official, always current with eBay's rules, includes some AI writing help | Listings from URLs, photos and catalog pages, readiness scoring, profit after fees on every screen | You list a few items a month |
+| Terapeak (Product Research in Seller Hub) | eBay's own sales data | Buy-or-pass verdicts, max price to pay and local supply next to the comps | You want eBay's first-party data and nothing else |
+| Cross-listing services | Posting and delisting across many marketplaces automatically | Rewritten export text and prices for three other sites | Automatic multi-site posting is what you need |
+| Auction sniping tools | Placing bids at the last second | Finding under-market auctions and working out the maximum bid | You want bids placed for you |
+| A spreadsheet | Total control | Sales import, profit, tax set-aside and restock ranking without typing | Your volume is small and you like your sheet |
+
+**Limits to know about:** the installer is Windows only, the AI features need your own paid Claude API key, sold-comp coverage is thinner for rare items, and shipping and tax figures are estimates.
 
 ## System requirements
 
