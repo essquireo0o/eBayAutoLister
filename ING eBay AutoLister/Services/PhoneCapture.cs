@@ -1668,7 +1668,7 @@ public sealed class PhoneCapture(PhotoLibrary photos, ActionLog log, ClaudeServi
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
-    private static string PageHtml(string token) => $$"""
+    internal static string PageHtml(string token) => $$"""
         <!DOCTYPE html>
         <html lang="en"><head>
         <meta charset="utf-8">

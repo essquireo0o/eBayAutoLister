@@ -1471,7 +1471,7 @@
 
     document.querySelectorAll('.nav-item').forEach(btn => {
       btn.addEventListener('click', () => {
-        if (btn.dataset.action === 'phonecam') { openPhoneCamera(); return; }
+        if (btn.dataset.action === 'phonecam') { navigateTo('photobox'); setTimeout(() => { pbStagePhone().catch(() => {}); }, 350); return; }
         navigateTo(btn.dataset.page || 'dashboard');
       });
     });

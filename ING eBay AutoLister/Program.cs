@@ -873,6 +873,7 @@ HostedAuth.RequireSignIn(app);
 HostedAuth.MapAccountEndpoints(app);
 Blog.MapBlog(app);
 PhoneLink.MapPhoneLink(app);
+HostedPhoneBox.Map(app);
 Pro.MapPro(app);
 
 // Stripe keys are configured via the Settings page and stored in credentials.json
@@ -9817,9 +9818,9 @@ static IResult? PhotoBoxHostedRefusal() => HostedAuth.IsHostedBuild
       })
     : null;
 
-app.MapPost("/api/photobox/snap", async (PhoneCapture phone, ActionLog log, CancellationToken ct) =>
+app.MapPost("/api/photobox/snap", async (PhoneCapture phone, ActionLog log, HttpContext http, CancellationToken ct) =>
 {
-    if (PhotoBoxHostedRefusal() is { } refusal) return refusal;
+    if (HostedAuth.IsHostedBuild) return await HostedPhoneBox.Snap(http, log, ct);
 
     // The phone is the camera. Nothing downstream — the Photo Library, the AI Listing hand-off —
     // knows or cares which device took the frame; it lands in the same folder either way.
@@ -9970,22 +9971,22 @@ app.MapPost("/api/photos/enhance", async (PhotoEnhanceRequest req, PhotoEnhancer
 });
 
 // ── The phone as the camera ───────────────────────────────────────────────────
-app.MapPost("/api/photobox/phone/start", async (PhoneCapture phone, CancellationToken ct) =>
+app.MapPost("/api/photobox/phone/start", async (PhoneCapture phone, HttpContext http, CancellationToken ct) =>
 {
-    if (PhotoBoxHostedRefusal() is { } refusal) return refusal;
+    if (HostedAuth.IsHostedBuild) return HostedPhoneBox.Start(http);
     return Results.Ok(await phone.StartAsync(ct));
 });
 
-app.MapGet("/api/photobox/phone/status", (PhoneCapture phone) =>
+app.MapGet("/api/photobox/phone/status", (PhoneCapture phone, HttpContext http) =>
 {
-    if (PhotoBoxHostedRefusal() is { } refusal) return refusal;
+    if (HostedAuth.IsHostedBuild) return HostedPhoneBox.Status(http);
     return Results.Ok(phone.Snapshot());
 });
 
 // The desktop's viewfinder while the phone is the camera: the last frame the phone sent.
-app.MapGet("/api/photobox/phone/preview", (PhoneCapture phone) =>
+app.MapGet("/api/photobox/phone/preview", (PhoneCapture phone, HttpContext http) =>
 {
-    if (PhotoBoxHostedRefusal() is { } refusal) return refusal;
+    if (HostedAuth.IsHostedBuild) return HostedPhoneBox.Preview(http);
     var frame = phone.LatestPreview();
     return frame is null
         ? Results.NoContent()
@@ -10006,7 +10007,7 @@ app.MapGet("/api/photobox/phone/preview", (PhoneCapture phone) =>
 // reader to be had.
 app.MapGet("/api/photobox/phone/stream", async (PhoneCapture phone, HttpContext http, CancellationToken ct) =>
 {
-    if (PhotoBoxHostedRefusal() is not null) { http.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+    if (HostedAuth.IsHostedBuild) { await HostedPhoneBox.Stream(http, ct); return; }
 
     const string boundary = "ingframe";
     http.Response.ContentType = $"multipart/x-mixed-replace; boundary={boundary}";
@@ -10071,15 +10072,15 @@ app.MapPost("/api/photobox/phone/record/stop", (PhoneCapture phone) =>
 // The phone is the camera, so the desktop asks rather than does — and the whole status comes back,
 // so the screen never has to guess what actually stuck. Anything the phone said it cannot do is
 // dropped inside Apply rather than here, in one place, so the two ends cannot disagree about it.
-app.MapPost("/api/photobox/phone/settings", (PhoneSettingsRequest req, PhoneCapture phone) =>
+app.MapPost("/api/photobox/phone/settings", (PhoneSettingsRequest req, PhoneCapture phone, HttpContext http) =>
 {
-    if (PhotoBoxHostedRefusal() is { } refusal) return refusal;
+    if (HostedAuth.IsHostedBuild) return HostedPhoneBox.Settings(req, http);
     return Results.Ok(phone.Apply(req));
 });
 
-app.MapPost("/api/photobox/phone/stop", async (PhoneCapture phone) =>
+app.MapPost("/api/photobox/phone/stop", async (PhoneCapture phone, HttpContext http) =>
 {
-    if (PhotoBoxHostedRefusal() is { } refusal) return refusal;
+    if (HostedAuth.IsHostedBuild) return HostedPhoneBox.Stop(http);
     await phone.DisableAsync();
     return Results.Ok(new { ok = true });
 });

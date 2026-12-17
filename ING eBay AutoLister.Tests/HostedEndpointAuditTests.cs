@@ -415,7 +415,9 @@ public class HostedEndpointAuditTests : IDisposable
         // only articles HeyCatch has already published. No seller data is reachable through them.
         // The phone camera link (2026-12-17): /c/{token} (a page with one button) and the photo POST. The
         // token is minted by a signed-in seller; it can only add a photo to that one inbox.
-        Assert.Equal(15, open);
+        // The hosted Photo Box (2026-12-17): the desktop phone page's own /p/{token}/* routes (page, poll,
+        // caps, zoom, preview, preview-stream, photo, video) — eight more, same token-as-credential rule.
+        Assert.Equal(23, open);
     }
 
     /// <summary>
