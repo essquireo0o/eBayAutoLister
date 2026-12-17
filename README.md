@@ -1,228 +1,361 @@
-# ING Listing Engine™
-### AI-Powered eBay Listing Automation & Software by ING Mining LLC
+# AI eBay Listing Software - Bulk eBay Lister for Windows | ING Listing Engine
 
-**Automate eBay listing creation with AI.** Paste a product URL, drop in a photo, or import a whole supplier catalog — Claude AI reads it and fills your title, description, category, item specifics, pricing, and shipping automatically. Then use the built-in **Opportunity Finder** to scan real eBay sold-comp data and surface underpriced auctions, high-sell-through categories, and profitable dropship products before you ever list them.
+> **ING Listing Engine** (ING eBay AutoLister) is **eBay listing software for Windows** that uses AI to write your listings, fill your item specifics, research sold prices and publish straight to eBay. Website: **[inglisting.com](https://inglisting.com)** | Hosted web app: **[app.inglisting.com](https://app.inglisting.com)** | Publisher: [ING Mining LLC](https://ingmining.com)
 
-Built for high-volume eBay sellers who are tired of typing the same listing fields by hand.
+**ING Listing Engine is an AI eBay lister and bulk eBay listing tool.** Type a product name, paste a supplier or product URL, drop in a photo, or import an entire catalog page, and the **eBay auto lister** reads it with Claude AI and fills in your title, subtitle, category, **eBay item specifics**, condition, HTML description, price, shipping package and photos. It is built around **eBay listing automation** from end to end: an **AI product description generator**, an **eBay item specifics autofill** with a pre-publish readiness score, a built-in **eBay background remover** and photo editor, **eBay price research with sold comps** (a practical **Terapeak alternative** for day-to-day pricing), a deal radar and under-market auction finder (an **eBay sniper**-style research tool), **eBay inventory management** boards, profit, tax and store-plan reports, and **cross-listing** export for Facebook Marketplace, Mercari and Amazon. If you are looking for **eBay seller tools** that save hours per week, this is the whole workflow in one Windows app.
 
----
+[![ING Listing Engine dashboard: AI eBay listing software with active listings, inventory quantity, catalog value and one-click tools](docs/screenshots/dashboard.png)](https://inglisting.com)
 
-## Download & Install
-
-👉 **[Download the Installer → ING-AutoLister-Setup.msi](https://github.com/essquireo0o/eBayAutoLister/releases/latest/download/ING-AutoLister-Setup.msi)**
-
-1. Download and run `ING-AutoLister-Setup.msi`
-2. Approve the admin prompt — it installs the app and adds it to startup for the logged-in user
-3. Your browser opens automatically at `http://localhost:9332`
-4. Enter your API keys in Settings and you're ready
-
-> Windows only. The app runs as you (the logged-in user), not as a background Windows service, and auto-starts on login — a tray icon lets you open or quit it any time.
+**Quick links:** [Download](#download-and-install) | [Features](#features) | [How it works](#how-it-works) | [FAQ](#frequently-asked-questions) | [Full feature guide](docs/FEATURES.md) | [inglisting.com](https://inglisting.com)
 
 ---
 
-## What's New
+## Table of contents
 
-- **Opportunity Finder** — scan eBay for underpriced auctions, low-competition categories, and high sell-through products using real sold-comp pricing data, with a built-in Supplier File Analyzer that reads a wholesale price list and estimates dropship profit per item.
-- **Runs as the logged-in user** — no more leaving a console window open, and no background Windows service; ING AutoLister installs like a proper desktop application and auto-starts on login. Running as you (not LocalSystem) is what lets the Terapeak browser login work.
-- **Branded app icon** — the taskbar, Desktop, and Start Menu icons now match the ING Mining brand instead of a generic default.
+1. [Download and install](#download-and-install)
+2. [How it works](#how-it-works)
+3. [Features](#features)
+   - [AI listing creator](#ai-listing-creator-from-a-name-url-or-photo)
+   - [Listing editor](#listing-editor-built-for-ebay)
+   - [Item specifics autofill and readiness score](#ebay-item-specifics-autofill-and-pre-publish-readiness-score)
+   - [Listings dashboard](#listings-dashboard-manage-your-live-ebay-inventory)
+   - [Photo library, background remover and photo editor](#photo-library-ebay-background-remover-and-photo-editor)
+   - [Opportunity Finder](#opportunity-finder-ebay-price-research-and-sourcing)
+   - [Deal Radar](#deal-radar-saved-searches-that-run-themselves)
+   - [Snap and Source](#snap-and-source-buy-or-pass-in-seconds)
+   - [Under-market auction finder](#under-market-auction-finder-ebay-sniper-research)
+   - [Lot Analyzer](#lot-analyzer-should-you-buy-this-pallet)
+   - [Rising Now](#rising-now-buy-before-prices-climb)
+   - [Spend My Budget](#spend-my-budget-the-best-basket-for-your-cash)
+   - [Price Position](#price-position-are-you-behind-cheaper-listings)
+   - [Offers to Watchers](#offers-to-watchers-turn-watchers-into-buyers)
+   - [Rescue Aging Stock](#rescue-aging-stock-and-recover-lost-sales)
+   - [Ad Rate Advisor](#ad-rate-advisor-promoted-listings-without-overpaying)
+   - [Ship Smart](#ship-smart-real-shipping-costs)
+   - [Listing Copilot](#listing-copilot-fix-the-whole-account)
+   - [Money Made](#money-made-profit-tracking)
+   - [Tax Pack](#tax-pack-set-aside-and-estimated-payments)
+   - [Store Plan](#store-plan-which-ebay-store-tier-is-cheapest)
+   - [Restock List](#restock-list-what-to-buy-again)
+   - [Deal Pipeline](#deal-pipeline-track-money-in-motion)
+   - [Settings and connections](#settings-connection-checks-and-fee-profile)
+   - [Cross-listing](#cross-listing-facebook-marketplace-mercari-and-amazon)
+4. [Who it is for](#who-it-is-for)
+5. [Why ING Listing Engine](#why-ing-listing-engine)
+6. [System requirements](#system-requirements)
+7. [First-time setup](#first-time-setup)
+8. [Privacy and security](#privacy-and-security)
+9. [Frequently asked questions](#frequently-asked-questions)
+10. [Troubleshooting](#troubleshooting)
+11. [Pricing, links and support](#pricing-links-and-support)
+
+> **Note on the name in screenshots:** the desktop app's interface is branded **"SnapWorth by ING"** (a product of ING Mining LLC). It is the same application as ING Listing Engine / ING eBay AutoLister. All screenshots in this repository use made-up sample data, not a real eBay account.
+
+---
+
+## Download and install
+
+**[Download the latest Windows installer from GitHub Releases](https://github.com/essquireo0o/eBayAutoLister/releases/latest)** (`ING-AutoLister-Setup-<version>.msi`) or from **[inglisting.com](https://inglisting.com)**.
+
+1. Download and run the MSI installer.
+2. Approve the Windows prompt. The app installs for the logged-in user and starts with Windows (a tray icon lets you open or quit it).
+3. Your browser opens the app at `http://localhost:9332`.
+4. Follow the on-screen **Get started** checklist: add your Claude (Anthropic) API key, connect your eBay account, and you are ready to list.
+
+Prefer not to install anything? Try the hosted version at **[app.inglisting.com](https://app.inglisting.com)**.
+
+---
+
+## How it works
+
+1. **Start a listing the fast way.** Type a product name, paste a product or supplier URL, drop in a photo, or paste a whole collection page for bulk import.
+2. **AI fills it in.** Claude reads the source and drafts the title (up to eBay's 80 characters), subtitle, category, condition, item specifics, HTML description, price, package size and photos.
+3. **Check the numbers.** Recent eBay sold prices, your take-home after fees and shipping, and a pre-publish readiness score show whether the listing is ready and priced to sell.
+4. **Polish the photos.** Remove backgrounds, crop, rotate, adjust and reuse stock photos from your photo library.
+5. **Publish to eBay.** One click sends the listing through eBay's Sell API. Save drafts any time and reopen them later.
+6. **Grow.** Use the sourcing, pricing and reporting tools to find what to list next, fix what is not selling and see what you actually earned.
 
 ---
 
 ## Features
 
-### Dashboard — Your Whole eBay Store at a Glance
+Every screenshot below shows the real application running with invented sample products and numbers.
 
-![ING Listing Engine dashboard showing active listings, inventory quantity, and catalog value](docs/screenshots/2026-dashboard.png)
+### AI listing creator: from a name, URL or photo
 
-See active listing count, total inventory quantity, catalog value, and items needing review the moment you open the app. Existing eBay listings load automatically as photo cards, and the Recent Activity feed shows exactly what the app is doing in real time.
+[![AI Listing page with product research, import from URL, bulk catalog import and AI listing assistant](docs/screenshots/ai-listing.png)](docs/FEATURES.md#ai-listing-creator)
+
+The **AI Listing** page is the heart of the **eBay auto lister**. There are several ways to begin, all driven by Claude AI:
+
+- **AI Product Research / Auto-Fill:** type a product name such as "Vintage Canon AE-1 35mm Film Camera" and the app researches specs, photos and sold prices, then builds a full listing.
+- **Import From URL:** paste a manufacturer, supplier, Amazon, Alibaba or existing eBay listing link and the AI extracts the details.
+- **Bulk Catalog Import:** paste a category or collection page and generate listings for every product on it, each opening in its own draft tab.
+- **AI Listing Assistant:** give plain-language instructions such as "shorten the title", "lower price 10%" or "optimize for SEO" and the AI rewrites the listing for you.
+
+Because it is an **AI product description generator** that understands eBay, it writes titles that use the available 80 characters, structured HTML descriptions with spec tables, and honest condition notes. You review everything before anything is published.
+
+### Listing editor built for eBay
+
+[![Listing editor showing title, subtitle, category, condition and photo slots filled in by AI](docs/screenshots/listing-editor.png)](docs/FEATURES.md#listing-editor)
+
+The editor mirrors what eBay needs: title with a live character counter, subtitle, category search and browse, condition and condition notes, brand and identifiers, a rich description (readable, HTML and preview views), pricing, quantity, Best Offer with auto-accept and auto-decline, package type and dimensions, handling time and item location. Up to six picture slots hold your photos, and a **Find the words buyers search** button suggests keywords your title may be missing.
+
+[![Pricing and quantity section with one-click markup buttons and Best Offer settings](docs/screenshots/pricing-and-best-offer.png)](docs/FEATURES.md#pricing-tools)
+
+Pricing has one-click markup buttons (+20% to +200%) and a **take-home** calculator that subtracts your cost, shipping label and eBay fees so you know what each sale really earns before you list.
+
+### eBay item specifics autofill and pre-publish readiness score
+
+[![Item specifics panel with required and recommended fields, suggestions and the readiness score](docs/screenshots/item-specifics-autofill.png)](docs/FEATURES.md#item-specifics-autofill-and-readiness)
+
+Missing **item specifics** are one of the most common reasons listings get fewer views. The editor asks eBay which specifics your category requires or recommends, shows them as labeled fields (dropdowns where eBay allows only certain values), and offers suggestions taken from your own title, description and identifiers, each with its source, so nothing is filled in silently. A **readiness score** (for example 94, "Excellent") sits above the Publish button and lists what is blocking the listing or costing you sales.
+
+### Listings dashboard: manage your live eBay inventory
+
+[![Listings table of active eBay listings with price, quantity, SKU, status, category, watchers and edit buttons](docs/screenshots/listings-table.png)](docs/FEATURES.md#listings-dashboard)
+
+Connect your account and the dashboard loads your active listings as photo cards or a sortable table: price, quantity, SKU, listing ID, status, category, last updated and watcher count, with one-click **Edit** and a link to the live eBay page. Summary tiles show active listings, inventory quantity, catalog value and items that need review, and a Recent Activity feed records what the app has done.
+
+### Photo library, eBay background remover and photo editor
+
+[![Photo library organised by product model with drag and drop upload and remove background option](docs/screenshots/photo-library.png)](docs/FEATURES.md#photo-library)
+
+The **Photo Library** keeps your own real photos organised by product model. Shoot a model once and every matching used listing can reuse those photos with a representative-photo disclosure. Tick **Remove background on upload** to use the built-in **eBay background remover** for clean white-background cutouts.
+
+[![Built-in photo editor with crop, rotate, adjust, filter, text, shape, draw, erase, blur and background tools](docs/screenshots/photo-editor.png)](docs/FEATURES.md#photo-editor)
+
+The built-in **photo editor** includes crop with a rule-of-thirds grid, rotate and flip, adjustments, filters, text, shapes, freehand drawing, erase, blur and background removal, with undo and redo. You can also pair an iPhone with the app from Settings and use it as a camera, and an optional AI image generator (a local Stable Diffusion server or OpenAI) can draw a product picture when you have none.
+
+### Opportunity Finder: eBay price research and sourcing
+
+[![Opportunity Finder showing profitable resale candidates priced against real eBay sold comps](docs/screenshots/opportunity-finder.png)](docs/FEATURES.md#opportunity-finder)
+
+Before you buy or list, know whether it is worth it. The **Opportunity Finder** sweeps categories of real **eBay sold-comp** history, keeps only products with real margin and real demand, and then looks for where each one can be bought today (eBay, plus Craigslist and Facebook Marketplace when you add a ZIP code). Profit subtracts eBay's final value fee and shipping, and each row shows the most you can pay and still make money. A **Supplier File Analyzer** reads a wholesale price list or a photo of one and prices every line against sold data. It is a practical **Terapeak alternative** for quick pricing decisions, and it can also use your own Terapeak login when you connect one.
+
+### Deal Radar: saved searches that run themselves
+
+[![Deal Radar feed of saved searches with profit bars and alerts](docs/screenshots/deal-radar.png)](docs/FEATURES.md#deal-radar)
+
+Save a search (what, where, how far, and the smallest profit worth driving for) and **Deal Radar** re-runs it on a schedule, prices every result against sold comps and alerts your desktop when something clears your bar. Quiet hours silence the notification but never the scan, so overnight finds are waiting at breakfast.
+
+### Snap and Source: buy or pass in seconds
+
+[![Snap and Source page giving a BUY or PASS verdict with resale price, net after fees and max price to pay](docs/screenshots/snap-and-source.png)](docs/FEATURES.md#snap-and-source)
+
+Standing in a shop or looking at a marketplace link? Paste the link or snap a photo, add the asking price and get a one-word answer, **BUY or PASS**, with the resale price, what is left after eBay fees and shipping, and the most you can pay. Leave the price blank to get the maximum price instead. It uses the same sold comps and fee profile as the rest of the app, and it reports how many comparable sales back the verdict.
+
+### Under-market auction finder (eBay sniper research)
+
+[![Auction finder listing eBay auctions and Buy It Nows priced under sold-comp median with a max bid for each](docs/screenshots/auction-sniper.png)](docs/FEATURES.md#under-market-auction-finder)
+
+The shortest flip is buying on eBay and relisting at market. This screen finds live auctions and Buy It Nows priced under the sold median and gives each a **maximum bid** that still leaves your target profit after fees and shipping. It is a research tool: it shows you the number, and you place the bid yourself on eBay.
+
+### Lot Analyzer: should you buy this pallet?
+
+[![Lot Analyzer verdict BUY IT with net profit, break-even price and per-line resale values](docs/screenshots/lot-analyzer.png)](docs/FEATURES.md#lot-analyzer)
+
+Paste a manifest (or drop a CSV, text file or photo of one), enter the asking price, and every line is priced against sold comps with its own fees and shipping. You get net profit, the highest price at which the lot is still a buy, and the few lines that carry most of the value, which are the ones to inspect before you pay.
+
+### Rising Now: buy before prices climb
+
+[![Rising Now chart ranking products whose sold prices and sales volume are climbing](docs/screenshots/rising-now.png)](docs/FEATURES.md#rising-now)
+
+Because the sold-comp database records a price and date on every sale, the app can measure which products are selling for more, and more often, than a window ago. Each trend shows the maximum you can pay today and what the climb is worth per unit if it holds.
+
+### Spend My Budget: the best basket for your cash
+
+[![Spend My Budget picks the combination of deals that earns the most profit for a given amount of cash](docs/screenshots/spend-my-budget.png)](docs/FEATURES.md#spend-my-budget)
+
+You have a number in your pocket. The best deal on the board may eat the whole budget and block two smaller ones that earn more together. **Spend My Budget** solves for the exact set of deals that maximises profit, shows what that beats, how long each dollar is tied up and what the next slice of cash would buy.
+
+### Price Position: are you behind cheaper listings?
+
+[![Price Position ranking each listing among competing listings by delivered price](docs/screenshots/price-position.png)](docs/FEATURES.md#price-position)
+
+Sold comps tell you what buyers paid; **Price Position** shows what buyers are looking at. For each live listing it pulls competing listings, ranks you on delivered price (item plus shipping), and says what price would put you at the front of the shelf and whether your break-even allows it.
+
+### Offers to Watchers: turn watchers into buyers
+
+[![Offers to Watchers sizing private discounts for listings that have watchers](docs/screenshots/offers-to-watchers.png)](docs/FEATURES.md#offers-to-watchers)
+
+The app finds listings people are watching and sizes a private discount for each, deep enough to close and never below your break-even plus the profit you want to keep. Your public price does not change, and nothing is sent until you confirm.
+
+### Rescue Aging Stock and recover lost sales
+
+[![Rescue Aging Stock with dated markdown ladders that stop at break-even and bundle suggestions](docs/screenshots/rescue-aging-stock.png)](docs/FEATURES.md#rescue-aging-stock)
+
+Find the listings where your money has been sitting for months and get a dated ladder of price drops that stops at your break-even, plus bundles that pair a slow mover with something that sells. A companion **Recover Lost Sales** screen reviews listings that ended unsold, works out why, suggests a relist price and finds bidders on ended auctions who can receive a Second Chance Offer.
+
+[![Recover Lost Sales page for unsold ended listings with relist prices and second chance offers](docs/screenshots/lost-sales-relist.png)](docs/FEATURES.md#recover-lost-sales)
+
+### Ad Rate Advisor: Promoted Listings without overpaying
+
+[![Ad Rate Advisor comparing promoted listings ad rates to margin for each listing](docs/screenshots/ad-rate-advisor.png)](docs/FEATURES.md#ad-rate-advisor)
+
+Promoted Listings fees are charged on the whole sale, shipping included. The advisor checks each ad rate against your actual margin, finds the rate that leaves the most money after eBay's cut and flags listings where the fee is larger than the profit.
+
+### Ship Smart: real shipping costs
+
+[![Ship Smart quoting every carrier service by zone from your ZIP code](docs/screenshots/ship-smart.png)](docs/FEATURES.md#ship-smart)
+
+Instead of one flat shipping figure, **Ship Smart** estimates the actual box from a title or your weight and dimensions, calculates dimensional weight and prices carrier services across the country from your ZIP code. A leak scan compares the real label cost with the figure your profit numbers have been assuming. Rates are calibrated estimates, not live carrier quotes.
+
+### Listing Copilot: fix the whole account
+
+[![Listing Copilot scanning policies, categories and listing copy across the whole eBay account](docs/screenshots/listing-copilot.png)](docs/FEATURES.md#listing-copilot)
+
+Scan your account read-only and review every proposed change before anything is applied: tidy near-duplicate business policy names, spot missing or catch-all categories, and let the AI rewrite titles, subtitles, descriptions and empty item specifics in one pass. Rewrites are saved as eBay drafts that you publish yourself.
+
+### Money Made: profit tracking
+
+[![Money Made dashboard with net profit by month, margin, return on money spent and eBay fees paid](docs/screenshots/money-made.png)](docs/FEATURES.md#money-made)
+
+**Money Made** reports money already in the bank rather than forecasts: net profit this month and all time, average per sale, return on money spent, margin, gross sales and eBay fees, with a monthly profit chart and a per-sale table. Your sales sync automatically once eBay is connected, and you can log a flip by hand.
+
+### Tax Pack: set-aside and estimated payments
+
+[![Tax Pack showing the amount to set aside, federal and self-employment tax estimates and payment windows](docs/screenshots/tax-pack.png)](docs/FEATURES.md#tax-pack)
+
+The **Tax Pack** estimates how much of your profit to set aside for federal and self-employment tax at the rate you choose and shows the IRS estimated-payment windows. These are estimates to plan with, not tax advice.
+
+### Store Plan: which eBay Store tier is cheapest
+
+[![Store Plan costing every eBay Store tier against your listing volume](docs/screenshots/store-plan.png)](docs/FEATURES.md#store-plan)
+
+Store subscriptions are billed every month whether you sell or not. **Store Plan** costs every published US tier against your listing counts and tells you which plan saves the most over a year. It changes nothing on eBay; you switch plans on eBay's own Store page.
+
+### Restock List: what to buy again
+
+[![Restock List ranking proven sellers to buy again and slow lines not to reorder](docs/screenshots/restock-list.png)](docs/FEATURES.md#restock-list)
+
+Built from your own completed sales, the **Restock List** shows what to go and buy again, what is sitting idle with nothing listed, and what not to buy again.
+
+### Deal Pipeline: track money in motion
+
+[![Deal Pipeline tracking deals from spotted to bought, listed and sold with expected and actual profit](docs/screenshots/deal-pipeline.png)](docs/FEATURES.md#deal-pipeline)
+
+Track a deal from the moment you spot it: expected profit, what you paid, when it went live and what it actually earned. The board shows how much money is out in the world and which deal is costing you by sitting still. It is your own record and never touches eBay.
+
+### Settings, connection checks and fee profile
+
+[![Settings page with connection checks, required setup, optional extras, fee profile and listing defaults](docs/screenshots/settings.png)](docs/FEATURES.md#settings)
+
+**Settings** has one-click connection tests (eBay token, an authenticated API call, saved browser logins and the comps service), required setup, optional extras, a **fee profile** so every profit figure uses your real fee assumptions, and **listing defaults** (postal code, handling time, package size and seller policies) that pre-fill every new listing.
+
+### Cross-listing: Facebook Marketplace, Mercari and Amazon
+
+The listing editor includes a cross-listing export that rewrites a finished eBay listing for Facebook Marketplace, Mercari and Amazon, adjusting titles, conditions and descriptions to each site's rules and re-deriving prices so your take-home stays the same after their fees. See the [feature guide](docs/FEATURES.md#cross-listing) for details.
 
 ---
 
-### AI Listing Editor — Paste a URL, Photo, or Product Name
+## Who it is for
 
-![AI Listing editor with product research, URL import, and bulk catalog import tools](docs/screenshots/2026-ai-listing.png)
+- **High-volume eBay sellers** who are tired of typing the same fields by hand.
+- **Resellers and flippers** who source from retail, thrift, liquidation, Craigslist and Facebook Marketplace and need fast buy-or-pass decisions.
+- **Dropshippers and catalog sellers** turning supplier price lists and product pages into listings in bulk.
+- **Part-time and side-hustle sellers** who want clear profit and tax set-aside numbers without a spreadsheet.
+- **Store owners** managing aging inventory, Promoted Listings spend and Store subscription costs.
 
-Three ways to start a listing, all AI-driven:
-- **AI Product Research** — type a product name and the AI finds photos, specs, and sold prices, then builds a complete listing from scratch.
-- **Import From URL** — paste any supplier, manufacturer, Amazon, Alibaba, or eBay listing link and the AI extracts everything.
-- **Bulk Catalog Import** — paste a category or collection page URL and generate listings for every product on it automatically.
+## Why ING Listing Engine
 
-Every field — title, subtitle, category, item specifics, condition, description, pricing, and shipping — is pre-filled in seconds. The **AI Listing Assistant** can also rewrite anything on demand: "shorten the title," "lower price 10%," "optimize for SEO."
+- **One tool for the whole flip:** sourcing, pricing, listing, photos, repricing and reporting live in one app instead of six browser tabs.
+- **Profit-first:** nearly every screen subtracts eBay fees, shipping and your cost so you see net money, not just sale prices.
+- **AI that shows its work:** suggestions list their source, nothing is written to a listing silently, and nothing reaches eBay until you confirm.
+- **Runs on your PC:** the Windows app keeps your settings and listing database on your computer in `%LOCALAPPDATA%\ING AutoLister`.
+- **Honest limits:** shipping rates are estimates, market prices are drawn from sold comparables and are not guarantees, and tax figures are estimates, not advice.
 
----
+Other products cover parts of this space (listing tools, research suites and cross-posting services), each with its own strengths. If you only need a single capability, a specialist tool may suit you; ING Listing Engine is aimed at sellers who want the AI-listing, research and reporting workflow in one place.
 
-### Opportunity Finder — Find What's Worth Listing Next
+## System requirements
 
-![Opportunity Finder showing sold-comp search, supplier file analyzer, and seasonal demand insights](docs/screenshots/2026-opportunity-finder.png)
+- Windows 10 or Windows 11 (64-bit).
+- An internet connection.
+- A Claude (Anthropic) API key for the AI features. Typical AI cost is a small fraction of a dollar per listing.
+- An eBay seller account to publish and manage live listings (the app also runs in a sample-data mode before you connect).
+- A modern browser (Chrome, Edge or Firefox) for the interface at `http://localhost:9332`.
 
-Before you source or list a product, know whether it's actually worth it:
-- **Supplier File Analyzer** — drop in a wholesale price list or product photo and the AI checks every item against real eBay sold-comp data to estimate dropship profit.
-- **Keyword & seller search** — cross-references live auctions ending soon against recent sold prices for the same keyword, surfacing high-demand items priced well below where they typically sell.
-- **High sell-through, low competition, and underpriced auction detection** — built directly from your own pricing history as you use the app.
-- **Seasonal demand guidance** — what's trending now and what's coming next month.
+## First-time setup
 
----
+1. **Add your Claude API key** in the Get started checklist (create one at [console.anthropic.com](https://console.anthropic.com)). It is stored on your computer.
+2. **Connect eBay.** Click *Log into eBay* and approve access. Depending on your build, eBay developer app keys may already be provided; if not, create a Production application at [developer.ebay.com](https://developer.ebay.com), add the App ID, Cert ID and RuName in Settings, and note that eBay must approve production API access for new developer accounts.
+3. **Choose your business policies** (shipping, payment, returns) and optional listing defaults.
+4. **Optional:** connect Terapeak or Facebook Marketplace for extra research and local sourcing, set up AI photo generation, and pair an iPhone camera.
 
-### Listings — Manage Your Whole Inventory
+## Privacy and security
 
-![Existing eBay listings shown as photo cards with price, quantity, and status](docs/screenshots/2026-listings.png)
+- The Windows app runs locally and stores your API key, eBay tokens, saved logins, listing database and generated photos under `%LOCALAPPDATA%\ING AutoLister` on your own computer.
+- To write listings, the app sends the product text, URLs and photos you choose to the Anthropic Claude API, and it calls eBay's APIs with your own authorised token. Review Anthropic's and eBay's terms for how those services handle data.
+- Every screenshot in this repository uses fictional sample data.
+- Report a security concern to ns@ingmining.com.
 
-Browse every listing already on your eBay account in card or table view — photo, price, quantity, SKU, view count, and sync status at a glance. Click through to edit any listing directly, or jump straight to it on eBay.
+## Frequently asked questions
 
----
+### What is ING Listing Engine?
+ING Listing Engine (ING eBay AutoLister) is Windows software that uses AI to create eBay listings, research sold prices, manage inventory and report profit. It is made by ING Mining LLC.
 
-### Free — Public Beta
+### How do I create an eBay listing with AI?
+Open **AI Listing**, then type a product name, paste a product URL, drop in a photo or paste a catalog page. The AI fills the title, category, item specifics, description, price and shipping. Review it and click **Publish to eBay**.
 
-ING Listing Engine™ is **free during the public beta**. All features are unlocked — no subscription, no charge, no credit card.
+### Can I bulk list items on eBay with this tool?
+Yes. **Bulk Catalog Import** takes a collection or category page URL and opens a pre-filled draft tab for each product so you can review and publish them one by one.
 
-The beta license key **`ING-BETA-2025`** is built in and activates automatically, so everything is enabled the moment you install.
+### Does it fill in eBay item specifics automatically?
+Yes. The editor asks eBay which specifics your category requires or recommends, fills what it can from your title, description and identifiers, offers suggestions with their source, and shows what is still missing before you publish.
 
----
+### Does it remove photo backgrounds?
+Yes. The Photo Library and editor include background removal, along with crop, rotate, adjust, filters, text, shapes, drawing, erase and blur.
 
-## First-Time Setup
+### How does it help with eBay price research?
+It prices items against real eBay sold comparables and shows average, median, low and high sold prices, your net after fees and shipping, and the maximum you can pay. It is a quick alternative to manual sold-listing research, and you can optionally connect your own Terapeak login.
 
-### Step 1 — Get an Anthropic API Key
+### Is it a Terapeak alternative?
+For everyday pricing decisions, yes: sold comps, profit after fees and buy-or-pass verdicts are built in. Terapeak itself is an eBay Seller Hub product with its own data, and ING Listing Engine can use your Terapeak session if you connect one.
 
-The AI that reads product pages and writes your listings runs on Claude.
+### Is it an eBay sniper?
+It includes an under-market auction finder that computes a maximum bid for each auction. It is a research tool: it shows the number and you place the bid on eBay yourself.
 
-1. Go to **[console.anthropic.com](https://console.anthropic.com)**
-2. Sign up or log in → click **API Keys** → **Create Key**
-3. Copy the key (starts with `sk-ant-`)
-4. Paste it into **Settings → Anthropic API Key** in the app
+### Can I cross-list to Facebook Marketplace, Mercari or Amazon?
+The editor can export a finished listing rewritten for those sites, with prices re-derived so your take-home stays the same after each site's fees.
 
-> Typical cost: under $0.01 per listing.
+### Does it track profit and taxes?
+Yes. **Money Made** reports profit by month, margin and return on money spent, and **Tax Pack** estimates how much to set aside and shows estimated-payment windows. These are estimates, not tax advice.
 
----
+### Do I need my own API keys?
+You need a Claude (Anthropic) API key for the AI features and an eBay account connection to publish. Some builds ship with eBay app credentials so you do not need to create a developer account.
 
-### Step 2 — Set Up an eBay Developer Account
+### Is my data safe?
+Your settings, tokens and listing database stay on your PC. Product content you analyse is sent to the Claude API and listings are sent to eBay through its official API.
 
-#### 2a. Create a developer account
+### Does it work on Mac or phone?
+The installer is for Windows. A hosted web version is available at [app.inglisting.com](https://app.inglisting.com), and the desktop app can pair with an iPhone camera over your local network.
 
-1. Go to **[developer.ebay.com](https://developer.ebay.com)**
-2. Sign in with your regular eBay seller account
-3. Accept the developer agreement if prompted
+### How much does it cost?
+See [inglisting.com](https://inglisting.com) for current pricing and licensing. Your own costs are the Claude API usage and normal eBay fees.
 
-#### 2b. Create a Production Application
-
-1. Go to **Application Keys** → **Create Application**
-2. Name it anything (e.g. `AutoLister`) → select **Production** → **Create**
-3. Copy all three keys into the app's Settings:
-
-| eBay Key | Where to paste |
-|----------|---------------|
-| App ID (Client ID) | Settings → eBay App ID |
-| Dev ID | Settings → eBay Dev ID |
-| Cert ID (Client Secret) | Settings → eBay Cert ID |
-
-#### 2c. Request Full API Access from eBay
-
-> **Important:** By default, new eBay developer accounts are limited to sandbox access only. To publish real listings you must **open a support ticket with eBay** to request production API access for your application.
->
-> 1. Log in to **[developer.ebay.com](https://developer.ebay.com)**
-> 2. Click **Support** → **Open a Case**
-> 3. Request: *"Production API access for my application — I am a registered seller and want to use the Sell API to create listings programmatically."*
-> 4. eBay typically approves within 1–3 business days
-
-#### 2d. Set Up Your OAuth Redirect (RuName)
-
-1. In the developer portal, go to **User Tokens**
-2. Click **Get a Token from eBay via Your Application**
-3. Under **Your auth accepted URL**, add your OAuth callback URL
-4. Copy the **RuName** shown → paste into **Settings → eBay RuName**
-
-#### 2e. Connect Your eBay Seller Account
-
-1. Fill in App ID, Dev ID, Cert ID, and RuName in Settings
-2. Click **Connect eBay Account** — a browser window opens
-3. Log in with your eBay seller account and click **Agree**
-4. The app stores your token automatically
-
-> Token lasts 18 months and auto-refreshes. Do this once.
-
----
-
-### Step 3 — Set Listing Defaults (Optional)
-
-In **Settings → Listing Defaults**, pre-fill your postal code, default handling time, package weight/dimensions, and seller policies so they appear automatically on every new listing.
-
----
-
-## How to Use
-
-### Single Product
-1. Click **AI Listing** → paste any product URL, photo, or product name → click **Analyze** or **Auto-Fill**
-2. AI fills everything in ~10 seconds
-3. Review and edit if needed → click **Publish to eBay**
-
-### Bulk Import
-1. Click **AI Listing** → paste a **collection or category page URL** into the Bulk Catalog Import bar
-2. Click **Import All** — each product opens as a tab
-3. Review and publish each tab
-
-### Finding What to List
-1. Click **Opportunity Finder** → search a keyword or drop in a supplier price list
-2. Review sell-through, competition, and pricing signals for each result
-3. Send the winners straight into the AI Listing editor
-
-### Managing Drafts
-- **Save Draft** — saves locally before publishing
-- **Open All Drafts** — reloads previously saved drafts
-- **Clear All** — wipes all drafts and tabs to start fresh
-
----
+### Will it publish things without asking me?
+No. Scans and advisors are read-only, rewrites are saved as drafts or shown as previews, and price changes, offers and relists are sent only after you confirm.
 
 ## Troubleshooting
 
-**App doesn't open in browser**
-- Try opening `http://localhost:9332` manually
-- Check that **AutoListerB1.exe** is running (Task Manager) — look for the ING tray icon; it auto-starts on login
+- **The app does not open in the browser:** go to `http://localhost:9332` manually and check the ING tray icon.
+- **"Port 9332 is in use":** the app always uses that address because eBay sign-in returns to it. If another copy is running, launching again simply opens it; otherwise close the program holding the port.
+- **eBay token expired:** open Settings and click Connect eBay again.
+- **AI analysis fails:** check the Claude API key and that your Anthropic account has credit.
+- **Publish fails with "Developer account not authorized":** eBay must approve production API access for your developer application.
+- **Uninstall:** use Add or Remove Programs, or `Uninstall-INGAutoLister.bat`.
 
-**"ING AutoLister is not able to start" — port 9332 is in use**
-- The app only ever runs on `http://localhost:9332`. eBay sign-in redirects back to that exact
-  address, so it can't move to a different port when that one is busy.
-- If it's another copy of ING AutoLister, launching again just opens the browser at the copy that's
-  already running — nothing to fix.
-- Otherwise, close whatever program took the port and start the app again.
+## Pricing, links and support
 
-**eBay token expired**
-- Settings → click **Connect eBay Account** again
+- Website and downloads: **[inglisting.com](https://inglisting.com)**
+- Hosted app: **[app.inglisting.com](https://app.inglisting.com)**
+- Latest releases: **[GitHub Releases](https://github.com/essquireo0o/eBayAutoLister/releases)**
+- Full feature guide: **[docs/FEATURES.md](docs/FEATURES.md)**
+- Contact: ns@ingmining.com
 
-**AI analysis fails**
-- Check your Anthropic API key is correct in Settings
-- Verify you have credits on your Anthropic account
+## Built with
 
-**Publish fails with "Developer account not authorized"**
-- You need to open a ticket with eBay to enable production API access (see Step 2c above)
-
-**Where your settings and connections are stored**
-- Everything the app saves lives in one folder: `%LOCALAPPDATA%\ING AutoLister` — your API key and
-  eBay tokens (`credentials.json`), the saved Terapeak and Facebook sign-ins, the listing database
-  (`App_Data`), and generated photos.
-- It's the same folder no matter which copy of the exe you launch, so updating or moving the app
-  never loses a connection. (The optional background Windows service uses
-  `%ProgramData%\ING AutoLister` instead — it runs as the system account, which has no user folder.)
-
-**Uninstalling**
-- Use **Add or Remove Programs** → **ING AutoLister** → Uninstall, or run `Uninstall-INGAutoLister.bat`
+[Claude AI](https://anthropic.com) for analysis and writing, the [eBay Sell API](https://developer.ebay.com) for publishing and inventory, ASP.NET Core 10 for the local server and vanilla JavaScript for the interface.
 
 ---
 
-## Built With
-
-- [Claude AI](https://anthropic.com) — product analysis, listing generation, and opportunity scoring
-- [eBay Sell API](https://developer.ebay.com) — listing creation and publishing
-- ASP.NET Core 10 — backend server, running as a tray app under the logged-in user
-- Vanilla JS — frontend UI
-
----
-
-*ING Listing Engine™ is a product of ING Mining LLC. All rights reserved.*
-
-
----
-
-## Copyright
-
-Copyright © 2026 ING Mining LLC. All rights reserved.
-
-Contact: ns@ingmining.com
+*ING Listing Engine is a product of ING Mining LLC. eBay is a trademark of eBay Inc. and Terapeak is an eBay product; this project is not affiliated with or endorsed by eBay. Copyright (c) 2026 ING Mining LLC. All rights reserved.*
