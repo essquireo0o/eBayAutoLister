@@ -1,4 +1,23 @@
 (() => {
+  // eBay Partner Network (affiliate) tracking. Public campaign values, not secrets. Only ever added to
+  // ebay.com links the app opens for the user (search pages); anything else is returned unchanged.
+  // Turn off with localStorage 'ing-epn-off' = '1'.
+  const EPN = { campid: '5339282069', customid: 'INGMining' };
+  function epnLink(url) {
+    try {
+      if (localStorage.getItem('ing-epn-off') === '1') return url;
+      const u = new URL(url);
+      if (!/(^|\.)ebay\.com$/i.test(u.hostname)) return url;
+      u.searchParams.set('mkcid', '1');
+      u.searchParams.set('mkrid', '711-53200-19255-0');
+      u.searchParams.set('siteid', '0');
+      u.searchParams.set('campid', EPN.campid);
+      u.searchParams.set('customid', EPN.customid);
+      u.searchParams.set('toolid', '10001');
+      u.searchParams.set('mkevt', '1');
+      return u.toString();
+    } catch { return url; }
+  }
   let nlImageBase64 = '';
   let nlMimeType = 'image/jpeg';
   let ebayToken = '';
@@ -2106,7 +2125,7 @@
         event.preventDefault();
         const query = ($('fb-query-input')?.value || '').trim();
         if (!query) { setLocalStatus('Type what you are looking for first — these open a search on that site.'); return; }
-        window.open(link.dataset.url.replace('{query}', encodeURIComponent(query)), '_blank', 'noopener');
+        window.open(epnLink(link.dataset.url.replace('{query}', encodeURIComponent(query))), '_blank', 'noopener');
       });
     });
   }
@@ -8885,7 +8904,7 @@
     const skipped = pricePositionSkipSummary(row.rivals || []);
 
     const cautions = (row.cautions || []).map(c => `<li>${esc(c)}</li>`).join('');
-    const shelfUrl = `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(row.searchQuery || row.title)}&_sop=15`;
+    const shelfUrl = epnLink(`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(row.searchQuery || row.title)}&_sop=15`);
 
     return `
       <article class="pp-card pp-card-${esc(row.blocker)}${row.rank == null ? ' pp-card-unjudged' : ''}">
@@ -16107,7 +16126,7 @@
     on('btn-mr-active', 'click', () => {
       const { q } = buildResearchQuery();
       if (!q) return setResearchStatus('Add a title, brand, MPN or UPC first.', 'empty');
-      window.open('https://www.ebay.com/sch/i.html?_nkw=' + encodeURIComponent(q) + '&_sop=12',
+      window.open(epnLink('https://www.ebay.com/sch/i.html?_nkw=' + encodeURIComponent(q) + '&_sop=12'),
                   '_blank', 'noopener');
     });
 
