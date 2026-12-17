@@ -24343,6 +24343,13 @@
     fileInput?.addEventListener('change', () => {
       if (fileInput.files[0]) nlLoadFile(fileInput.files[0]);
     });
+    // Phone camera: capture="environment" opens the rear camera straight away on iOS/Android.
+    const camInput = $('nl-camera-input');
+    $('nl-btn-camera')?.addEventListener('click', () => camInput?.click());
+    camInput?.addEventListener('change', () => {
+      if (camInput.files[0]) nlLoadFile(camInput.files[0], 'Camera photo');
+      camInput.value = '';
+    });
 
     // The drop zone is contenteditable=true purely so the browser's native right-click
     // menu offers "Paste" (Chrome only shows that item for editable elements). Block every
