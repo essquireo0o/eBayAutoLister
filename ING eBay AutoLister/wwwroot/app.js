@@ -1,4 +1,31 @@
 (() => {
+  // eBay Partner Network (affiliate) tracking: the owner's campaign, so a purchase made through any buyer-facing
+  // eBay link this app opens earns commission. Public campaign values, not secrets. ONLY www.ebay.com / ebay.com
+  // buyer pages (item, search, browse, store, seller profile) are tagged; sign-in/OAuth (auth.ebay.com, signin.ebay.com),
+  // Seller Hub and every other host are returned untouched. Applied centrally below so no link can be forgotten:
+  // window.open() and every clicked <a href> go through epnLink().
+  const EPN = { campid: '5339282069', customid: 'ING', mkrid: '711-53200-19255-0', toolid: '10001' };
+  const EPN_PATH = /^\/(itm|sch|b|e|str|usr|p|deals|globaldeals)(\/|$)|^\/$/i;
+  function epnLink(url) {
+    try {
+      const u = new URL(url, location.href);
+      if (!/^(www\.)?ebay\.com$/i.test(u.hostname) || !EPN_PATH.test(u.pathname)) return url;
+      u.searchParams.set('mkcid', '1');
+      u.searchParams.set('mkrid', EPN.mkrid);
+      u.searchParams.set('siteid', '0');
+      u.searchParams.set('campid', EPN.campid);
+      u.searchParams.set('customid', EPN.customid);
+      u.searchParams.set('toolid', EPN.toolid);
+      u.searchParams.set('mkevt', '1');
+      return u.toString();
+    } catch { return url; }
+  }
+  const epnOpen = window.open.bind(window);
+  window.open = (url, ...rest) => epnOpen(typeof url === 'string' ? epnLink(url) : url, ...rest);
+  document.addEventListener('click', e => {
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+    if (a) { const tagged = epnLink(a.href); if (tagged !== a.href) a.href = tagged; }
+  }, true);
   let nlImageBase64 = '';
   let nlMimeType = 'image/jpeg';
   let ebayToken = '';
