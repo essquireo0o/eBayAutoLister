@@ -1803,8 +1803,11 @@ public class EbayService(
                 {
                     var id   = Str(item, idField);
                     var name = Str(item, "name");
+                    var isDefault = item.TryGetProperty("categoryTypes", out var cts)
+                        && cts.ValueKind == JsonValueKind.Array
+                        && cts.EnumerateArray().Any(ct => ct.TryGetProperty("default", out var d) && d.ValueKind == JsonValueKind.True);
                     if (!string.IsNullOrEmpty(id))
-                        list.Add(new PolicyInfo(id, name));
+                        list.Add(new PolicyInfo(id, name, isDefault));
                 }
             }
             return (list, null);
@@ -1818,8 +1821,58 @@ public class EbayService(
 
     // ── Create / update listings ──────────────────────────────────────────────
 
+    /// <summary>
+    /// Picks the policy to use when the seller has not chosen one: eBay's own default if it marks one,
+    /// otherwise the only policy, otherwise the first. Null when the account has none at all.
+    /// Pure and static so the choice can be tested without eBay.
+    /// </summary>
+    public static string? PickDefaultPolicyId(IReadOnlyList<PolicyInfo> policies)
+    {
+        if (policies.Count == 0) return null;
+        return (policies.FirstOrDefault(p => p.IsDefault) ?? policies[0]).Id;
+    }
+
+    /// <summary>
+    /// Fills any blank shipping / payment / returns policy from the seller's own eBay account, then
+    /// remembers the choice so it is a one-time step. A seller who has set policies, or picked one for
+    /// this listing, is never overridden. If the account has no policy of a kind, the request is left
+    /// as it was and the existing 'policies not configured' message still explains it.
+    /// </summary>
+    private async Task EnsurePolicyIdsAsync(PostListingRequest req)
+    {
+        var c = creds.Get();
+        bool NeedF() => string.IsNullOrWhiteSpace(req.FulfillmentPolicyId) && string.IsNullOrWhiteSpace(c.EbayFulfillmentPolicyId);
+        bool NeedP() => string.IsNullOrWhiteSpace(req.PaymentPolicyId)     && string.IsNullOrWhiteSpace(c.EbayPaymentPolicyId);
+        bool NeedR() => string.IsNullOrWhiteSpace(req.ReturnPolicyId)      && string.IsNullOrWhiteSpace(c.EbayReturnPolicyId);
+        if (!NeedF() && !NeedP() && !NeedR()) return;
+
+        try
+        {
+            var found = await GetBusinessPoliciesAsync();
+            var patch = new CredentialsPatch();
+            var chosen = new List<string>();
+
+            if (NeedF() && PickDefaultPolicyId(found.FulfillmentPolicies) is { } f) { req.FulfillmentPolicyId = f; patch.EbayFulfillmentPolicyId = f; chosen.Add("shipping"); }
+            if (NeedP() && PickDefaultPolicyId(found.PaymentPolicies)     is { } p) { req.PaymentPolicyId     = p; patch.EbayPaymentPolicyId     = p; chosen.Add("payment"); }
+            if (NeedR() && PickDefaultPolicyId(found.ReturnPolicies)      is { } r) { req.ReturnPolicyId      = r; patch.EbayReturnPolicyId      = r; chosen.Add("returns"); }
+
+            if (chosen.Count > 0)
+            {
+                creds.Save(patch);
+                log.Add("Info", "Business policies chosen automatically",
+                    $"No saved policy for: {string.Join(", ", chosen)}. Used the account default and saved it.");
+            }
+        }
+        catch (Exception ex)
+        {
+            // Never turn a lookup hiccup into a different failure: fall through to the normal check.
+            log.Add("Warning", "Could not look up business policies automatically", ex.Message);
+        }
+    }
+
     public async Task<string> CreateListingAsync(PostListingRequest req, string? userToken)
     {
+        await EnsurePolicyIdsAsync(req);
         var token = !string.IsNullOrWhiteSpace(userToken) ? userToken : await GetOrRefreshTokenAsync();
         var client = httpClientFactory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -1834,6 +1887,7 @@ public class EbayService(
 
     public async Task<PublishListingResult> PublishListingAsync(PostListingRequest req)
     {
+        await EnsurePolicyIdsAsync(req);
         var token = await GetOrRefreshTokenAsync();
         // Not minted. A listing published without a SKU is published without one — the seller's
         // Seller Hub is theirs, and a random code in it is a key they cannot look anything up by.
@@ -4088,7 +4142,7 @@ public sealed record SellerHubDraftResult(string DraftId, string SellerHubUrl);
 /// <param name="Warnings">eBay's own warnings — it accepted the revision but altered something.</param>
 public sealed record EbayReviseResult(string ListingId, IReadOnlyList<string> Changed, IReadOnlyList<string> Warnings);
 
-public sealed record PolicyInfo(string Id, string Name);
+public sealed record PolicyInfo(string Id, string Name, bool IsDefault = false);
 public sealed record CategorySuggestion(string Id, string Name, string Breadcrumb);
 
 public sealed record BusinessPoliciesResult(
