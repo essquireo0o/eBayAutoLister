@@ -9462,6 +9462,25 @@ app.MapGet("/api/app/build", () =>
     return Results.Ok(new { build = stamp.ToString() });
 });
 
+app.MapPost("/api/ebay/policies/default", async (EbayService ebay, ActionLog log, HttpRequest http) =>
+{
+    try
+    {
+        using var doc = await System.Text.Json.JsonDocument.ParseAsync(http.Body);
+        var kind = doc.RootElement.TryGetProperty("kind", out var k) ? k.GetString() ?? "" : "";
+        if (kind is not ("fulfillment" or "payment" or "return")) return Results.BadRequest(new { error = "kind must be fulfillment, payment or return." });
+        var id = await ebay.CreateDefaultPolicyForKindAsync(kind);
+        return id is null
+            ? Results.BadRequest(new { error = "eBay would not create the policy. Check Logs, or create one in eBay Seller Hub." })
+            : Results.Ok(new { id });
+    }
+    catch (Exception ex)
+    {
+        log.Add("Warning", "Default policy creation failed", ex.Message);
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
 app.MapGet("/api/ebay/policies", async (EbayService ebay, ActionLog log) =>
 {
     try
@@ -10914,7 +10933,7 @@ app.MapPost("/api/listing/post", async (PostListingRequest req, EbayService ebay
 app.MapPost("/api/listing/publish", async (PostListingRequest req, EbayService ebay, ActionLog log,
     CredentialsStore store, LicenseService license, PublishGuard guard,
     CategoryMemoryStore categoryMemory, DealStore deals, CostBasisStore costBasis,
-    EarningsStore earnings, OnboardingStore onboarding) =>
+    EarningsStore earnings, OnboardingStore onboarding, IWebHostEnvironment publishEnv, HttpContext publishHttp) =>
 {
     if (TrialGuard(store, license) is { } blocked) return blocked;
 
@@ -10926,6 +10945,22 @@ app.MapPost("/api/listing/publish", async (PostListingRequest req, EbayService e
         return BadInputJson("This listing has no price",
             "eBay will not accept a price of zero, so nothing was sent.",
             "Set a price above zero, then publish.");
+
+    // Photos: every one must be fetchable by eBay itself. A photo saved on this server (the phone's
+    // fallback when eBay's picture upload fails) is re-uploaded here; if that fails nothing is sent.
+    req.ImageUrls = req.ImageUrls.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+    if (req.ImageUrls.Count == 0)
+        return BadInputJson("This listing has no photos",
+            "eBay needs at least one picture, so nothing was sent.",
+            "Add a photo, then publish.");
+    if (await PublishImages.EnsureFetchableAsync(req.ImageUrls, publishEnv.ContentRootPath, publishHttp.Request.Host.Host,
+            ebay.UploadPictureToEpsAsync) is { } photoProblem)
+    {
+        log.Add("Warning", "Publish stopped: photo not deliverable to eBay", photoProblem);
+        return BadInputJson("A photo could not be sent to eBay",
+            photoProblem + " The listing was NOT published, so it did not go live without pictures.",
+            "Check that eBay is connected, then publish again. Your listing is still here as you left it.");
+    }
 
     var fingerprint = PublishGuard.Fingerprint(req);
     var verdict = guard.Begin(fingerprint, req.WorkKey, req.Title);
