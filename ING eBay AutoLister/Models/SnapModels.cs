@@ -22,6 +22,9 @@ public sealed class SnapRequest
     public string? ImageBase64 { get; set; }
     public string? MimeType { get; set; }
 
+    /// <summary>Optional additional views of the same item, such as an underside or maker's mark.</summary>
+    public IReadOnlyList<SnapPhoto?>? AdditionalImages { get; set; }
+
     /// <summary>What it is, typed — or the identification a previous snap produced, re-priced
     /// after the seller corrected it or found out the price.</summary>
     public string? Title { get; set; }
@@ -33,6 +36,8 @@ public sealed class SnapRequest
     /// <summary>Optional category override, same ids as the Local Deals board.</summary>
     public string? CategoryId { get; set; }
 }
+
+public sealed record SnapPhoto(string? ImageBase64, string? MimeType);
 
 /// <summary>What the model saw in the photo. Only the fields a price lookup and a walk-away
 /// decision actually need — this is a field tool, not the listing writer.</summary>
@@ -112,6 +117,10 @@ public sealed class SnapResult
     /// grading every other board in the app dims its percentages on.</summary>
     public string EvidenceTier { get; set; } = LocalArbitrageEvidence.None;
     public string EvidenceNote { get; set; } = "";
+    /// <summary>25th and 75th percentiles of the filtered ING sold-price comparisons.</summary>
+    public decimal? CompLow { get; set; }
+    public decimal? CompHigh { get; set; }
+    public IReadOnlyList<Services.PriceBasisSource> PriceSources { get; set; } = [];
     public bool IdentityVerified { get; set; } = true;
 
     // ── How long the money is tied up ────────────────────────────────────────

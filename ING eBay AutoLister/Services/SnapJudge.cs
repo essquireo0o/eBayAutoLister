@@ -163,6 +163,19 @@ public static class SnapJudge
         _ => "CAN'T PRICE IT",
     };
 
+    /// <summary>Expose only the sources and sold-price spread used by this valuation.</summary>
+    public static void AddPriceEvidence(SnapResult result, PriceBasis? basis, PriceEstimate estimate)
+    {
+        if (result.ResalePrice is not > 0m || basis is null) return;
+        result.PriceSources = basis.Sources;
+        if (estimate.IdentityVerified && estimate.PricedOnCompCount >= LocalArbitrageAnalyzer.ThinCompCount &&
+            estimate.LocalWeight > 0m && estimate.Percentile25 is > 0m && estimate.Percentile75 >= estimate.Percentile25)
+        {
+            result.CompLow = estimate.Percentile25;
+            result.CompHigh = estimate.Percentile75;
+        }
+    }
+
     // Nothing about the COMPS goes in Warnings. EvidenceTier and EvidenceNote already carry that,
     // in the analyzer's own words and with a tier the UI colours on — and a browser pass showed what
     // adding it here produced: the same sentence rendered twice on one card, once in the evidence

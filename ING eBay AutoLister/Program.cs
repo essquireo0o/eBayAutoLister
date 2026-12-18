@@ -3674,9 +3674,12 @@ app.MapPost("/api/snap", async (
         inputMode = "photo";
         sourceLabel = "Photo";
 
+        if (!SnapPhotoSet.TryCreate(photo, req.MimeType, req.AdditionalImages, out var photos, out var photoError))
+            return BadInputJson("Couldn't read the photos", photoError, "Choose up to four JPG, PNG, GIF or WebP photos and try again.");
+
         try
         {
-            identity = await claude.IdentifyItemAsync(photo, req.MimeType ?? "image/jpeg", ct);
+            identity = await claude.IdentifySnapPhotosAsync(photos, ct);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -3732,7 +3735,8 @@ app.MapPost("/api/snap", async (
     listing.CategoryId = category.Id;
     listing.CategoryLabel = category.Label;
 
-    ResalePricing? resale;
+    ResalePricing resale;
+    PriceEstimate estimate;
     try
     {
         var analysis = await AnalyzeProductAsync(
@@ -3746,6 +3750,7 @@ app.MapPost("/api/snap", async (
             opportunityScorer, confidenceScorer, log, ct);
 
         resale = ResalePricing.From(analysis, title);
+        estimate = analysis.PriceEstimate;
     }
     catch (OperationCanceledException) { throw; }
     catch (Exception ex)
@@ -3757,6 +3762,7 @@ app.MapPost("/api/snap", async (
 
     var row = arbitrage.Build(listing, resale, feeProfile);
     var result = SnapJudge.Build(row, askWasKnown);
+    SnapJudge.AddPriceEvidence(result, resale.Basis, estimate);
 
     result.InputMode = inputMode;
     result.SourceLabel = listing.SourceLabel;
