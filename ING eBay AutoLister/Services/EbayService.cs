@@ -1893,6 +1893,19 @@ public class EbayService(
     }
 
     /// <summary>Creates a plain default policy (free USPS Priority, 30-day returns, immediate pay) and returns its id.</summary>
+    /// <summary>Creates one default policy on request ("fulfillment", "payment" or "return") and returns its id.</summary>
+    public async Task<string?> CreateDefaultPolicyForKindAsync(string kind)
+    {
+        await OptInToPolicyManagementAsync();
+        return kind switch
+        {
+            "fulfillment" => await CreateDefaultPolicyAsync("fulfillment_policy", "fulfillmentPolicyId"),
+            "payment"     => await CreateDefaultPolicyAsync("payment_policy", "paymentPolicyId"),
+            "return"      => await CreateDefaultPolicyAsync("return_policy", "returnPolicyId"),
+            _             => null,
+        };
+    }
+
     private async Task<string?> CreateDefaultPolicyAsync(string kind, string idField)
     {
         try
