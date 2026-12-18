@@ -2081,7 +2081,21 @@ app.MapPost("/api/ebay/image-search", async (HttpRequest req, EbayService ebay, 
 {
     using var ms = new MemoryStream();
     await req.Body.CopyToAsync(ms, ct);
-    try { return Results.Ok(await ebay.SearchByImageAsync(ms.ToArray(), 24, ct)); }
+    var bytes = ms.ToArray();
+    // The phone app sends JSON like every other call ({"imageBase64":"..."} or {"image":"..."}); raw bytes also work.
+    if ((req.ContentType ?? "").Contains("json", StringComparison.OrdinalIgnoreCase))
+    {
+        try
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(bytes);
+            var b64 = body.RootElement.TryGetProperty("imageBase64", out var a) ? a.GetString()
+                    : body.RootElement.TryGetProperty("image", out var b) ? b.GetString() : null;
+            if (string.IsNullOrWhiteSpace(b64)) return Results.BadRequest(new { error = "Send imageBase64." });
+            bytes = Convert.FromBase64String(b64[(b64.IndexOf(',') + 1)..]);
+        }
+        catch (Exception) { return Results.BadRequest(new { error = "That image could not be read." }); }
+    }
+    try { return Results.Ok(await ebay.SearchByImageAsync(bytes, 24, ct)); }
     catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
     catch (Exception ex) { return Results.Json(new { error = "eBay's image search is unavailable right now.", detail = ex.Message }, statusCode: 502); }
 });
