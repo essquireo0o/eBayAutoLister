@@ -168,11 +168,18 @@ public static class SnapJudge
     {
         if (result.ResalePrice is not > 0m || basis is null) return;
         result.PriceSources = basis.Sources;
+        if (estimate.IdentityVerified && estimate.LocalWeight > 0m)
+        {
+            result.SoldCompExamples = estimate.LocalPricedComparables
+                .OrderByDescending(c => c.MatchScore).ThenByDescending(c => c.SoldDate)
+                .Take(5).Select(c => new SnapSoldComp(c.Title, c.SoldPrice, c.SoldDate, c.ItemUrl, c.Quantity)).ToArray();
+        }
         if (estimate.IdentityVerified && estimate.PricedOnCompCount >= LocalArbitrageAnalyzer.ThinCompCount &&
             estimate.LocalWeight > 0m && estimate.Percentile25 is > 0m && estimate.Percentile75 >= estimate.Percentile25)
         {
             result.CompLow = estimate.Percentile25;
             result.CompHigh = estimate.Percentile75;
+            result.TopEndPrice = estimate.Percentile75;
         }
     }
 

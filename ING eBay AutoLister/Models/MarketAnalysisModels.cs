@@ -69,6 +69,8 @@ public class PriceEstimate
     public decimal? TrimmedMeanPrice { get; set; }
     public decimal? Percentile25 { get; set; }
     public decimal? Percentile75 { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<MarketplaceComparableResult> LocalPricedComparables { get; set; } = [];
     public decimal? MinimumRealisticPrice { get; set; }
     public decimal? MaximumRealisticPrice { get; set; }
     public decimal? QuickSalePrice { get; set; }

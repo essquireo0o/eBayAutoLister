@@ -52,6 +52,7 @@ public sealed class MarketPriceEstimator(
             // that gates a verdict on evidence reads these rather than counting the rows the
             // lookup returned — see PriceEstimate.PricedOnCompCount.
             PricedOnCompCount = prices.Count,
+            LocalPricedComparables = strongForStats,
             IdentityVerified = guard.Verified,
             IdentityMatchedCompCount = guard.MatchedCount,
         };

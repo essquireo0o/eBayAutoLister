@@ -3592,7 +3592,7 @@ app.MapPost("/api/local/negotiate", (
 // two opinions and the seller has none. What is new is the two ways in and the one way out.
 
 app.MapPost("/api/snap", async (
-    SnapRequest req, ClaudeService claude, IHttpClientFactory httpFactory,
+    SnapRequest req, ClaudeService claude, IHttpClientFactory httpFactory, PreciousMetalPricer preciousMetal,
     LocalArbitrageAnalyzer arbitrage, FeeProfile feeProfile,
     ProductNormalizer normalizer, IMarketplaceRepository marketplace, ComparableMatcher matcher,
     MarketPriceEstimator priceEstimator, SellThroughCalculator sellThroughCalc, ProfitCalculator profitCalc,
@@ -3763,6 +3763,26 @@ app.MapPost("/api/snap", async (
     var row = arbitrage.Build(listing, resale, feeProfile);
     var result = SnapJudge.Build(row, askWasKnown);
     SnapJudge.AddPriceEvidence(result, resale.Basis, estimate);
+
+    // A photo cannot establish net metal weight or verified purity. Quote the separate melt
+    // calculation only for an explicitly entered weight and purity, never a model's inference.
+    if (inputMode == "text" && preciousMetal.Read(typedTitle) is { Symbol: "XAU" or "XAG" } content &&
+        content.PurityLow == content.PurityHigh &&
+        (content.PurityNote.EndsWith("as stated", StringComparison.Ordinal) ||
+         content.PurityNote is "sterling (.925)" or "coin silver (.900)"))
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            if (await preciousMetal.ValueAsync(typedTitle, deadline.Token) is { PurityIsKnown: true } melt)
+            {
+                result.MeltValue = melt.MeltLow;
+                result.MeltBasis = melt.Arithmetic + " assuming the stated weight is net solid metal and the purity is correct.";
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* Sold prices are still available. */ }
+    }
 
     result.InputMode = inputMode;
     result.SourceLabel = listing.SourceLabel;

@@ -121,6 +121,10 @@ public sealed class SnapResult
     public decimal? CompLow { get; set; }
     public decimal? CompHigh { get; set; }
     public IReadOnlyList<Services.PriceBasisSource> PriceSources { get; set; } = [];
+    public IReadOnlyList<SnapSoldComp> SoldCompExamples { get; set; } = [];
+    public decimal? TopEndPrice { get; set; }
+    public decimal? MeltValue { get; set; }
+    public string MeltBasis { get; set; } = "";
     public bool IdentityVerified { get; set; } = true;
 
     // ── How long the money is tied up ────────────────────────────────────────
@@ -156,6 +160,8 @@ public static class SnapCalls
 }
 
 /// <summary>What the page said about itself — title, price, picture. Pure parse output, no I/O.</summary>
+public sealed record SnapSoldComp(string Title, decimal SoldPrice, DateTime? SoldAt, string? Url, int LotQuantity);
+
 public sealed class SnapPageFacts
 {
     public string Title { get; set; } = "";
