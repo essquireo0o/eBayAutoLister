@@ -662,6 +662,65 @@ public class EbayService(
     private string? _browseAppToken;
     private DateTimeOffset _browseAppTokenExpiry;
 
+    /// <summary>
+    /// Browse API search BY PHOTO: eBay's own image matcher over live listings. Works on the plain application token
+    /// (no extra approval), unlike Marketplace Insights. Returns the raw rows plus the price spread so a seller who
+    /// just photographed something sees what the same thing is listed for right now.
+    /// </summary>
+    public async Task<object> SearchByImageAsync(byte[] image, int limit = 24, CancellationToken ct = default)
+    {
+        if (image.Length is < 1000 or > 5_000_000) throw new ArgumentException("Send a JPEG or PNG between 1 KB and 5 MB.");
+        var token = await GetBrowseApplicationTokenAsync();
+        var client = httpClientFactory.CreateClient();
+        using var req = new HttpRequestMessage(HttpMethod.Post,
+            $"https://api.ebay.com/buy/browse/v1/item_summary/search_by_image?limit={Math.Clamp(limit, 1, 50)}")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { image = Convert.ToBase64String(image) }), Encoding.UTF8, "application/json")
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.Add("X-EBAY-C-MARKETPLACE-ID", "EBAY_US");
+        var res = await client.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode) throw new Exception($"eBay image search failed (HTTP {(int)res.StatusCode}): {text}");
+        using var doc = JsonDocument.Parse(text);
+        var items = new List<object>(); var prices = new List<decimal>();
+        if (doc.RootElement.TryGetProperty("itemSummaries", out var rows) && rows.ValueKind == JsonValueKind.Array)
+            foreach (var r in rows.EnumerateArray())
+            {
+                decimal? price = r.TryGetProperty("price", out var pr) && pr.TryGetProperty("value", out var pv)
+                                 && decimal.TryParse(pv.GetString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
+                if (price is > 0m) prices.Add(price.Value);
+                items.Add(new
+                {
+                    itemId = r.TryGetProperty("itemId", out var id) ? id.GetString() : null,
+                    title = r.TryGetProperty("title", out var ti) ? ti.GetString() : null,
+                    price,
+                    condition = r.TryGetProperty("condition", out var co) ? co.GetString() : null,
+                    image = r.TryGetProperty("image", out var im) && im.TryGetProperty("imageUrl", out var iu) ? iu.GetString() : null,
+                    url = r.TryGetProperty("itemWebUrl", out var wu) ? wu.GetString() : null,
+                });
+            }
+        prices.Sort();
+        decimal? median = prices.Count == 0 ? null : prices.Count % 2 == 1 ? prices[prices.Count / 2] : (prices[prices.Count / 2 - 1] + prices[prices.Count / 2]) / 2m;
+        return new { count = items.Count, low = prices.Count > 0 ? prices[0] : (decimal?)null, median, high = prices.Count > 0 ? prices[^1] : (decimal?)null, items };
+    }
+
+    /// <summary>Browse API getItem: the full live listing (specifics, shipping, seller, all photos) for one item id.</summary>
+    public async Task<string> GetBrowseItemAsync(string itemId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(itemId) || itemId.Length > 60 || itemId.Any(ch => !(char.IsLetterOrDigit(ch) || ch is '|' or '-' or '_')))
+            throw new ArgumentException("That is not an eBay item id.");
+        var token = await GetBrowseApplicationTokenAsync();
+        var client = httpClientFactory.CreateClient();
+        using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.ebay.com/buy/browse/v1/item/" + Uri.EscapeDataString(itemId));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.Add("X-EBAY-C-MARKETPLACE-ID", "EBAY_US");
+        var res = await client.SendAsync(req, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode) throw new Exception($"eBay item lookup failed (HTTP {(int)res.StatusCode}): {text}");
+        return text;
+    }
+
     private async Task<string> GetBrowseApplicationTokenAsync() =>
         await RequestApplicationTokenAsync(
             "https://api.ebay.com/oauth/api_scope",

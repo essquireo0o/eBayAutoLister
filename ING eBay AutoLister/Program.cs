@@ -2075,6 +2075,24 @@ static SoldCompsResult? BuildHostedCompsResult(IReadOnlyList<MarketplaceComparab
 // just collected. Only set when that scrape actually returned rows — a blocked one leaves this
 // false so Terapeak still gets its turn, because a block on one live source says nothing about
 // the other.
+// Browse API by photo + one live item: both on the plain application token (no extra eBay approval).
+// Body is the raw image bytes (image/jpeg or image/png), the same shape the other photo uploads use.
+app.MapPost("/api/ebay/image-search", async (HttpRequest req, EbayService ebay, CancellationToken ct) =>
+{
+    using var ms = new MemoryStream();
+    await req.Body.CopyToAsync(ms, ct);
+    try { return Results.Ok(await ebay.SearchByImageAsync(ms.ToArray(), 24, ct)); }
+    catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Exception ex) { return Results.Json(new { error = "eBay's image search is unavailable right now.", detail = ex.Message }, statusCode: 502); }
+});
+
+app.MapGet("/api/ebay/item", async (string id, EbayService ebay, CancellationToken ct) =>
+{
+    try { return Results.Content(await ebay.GetBrowseItemAsync(id, ct), "application/json"); }
+    catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    catch (Exception ex) { return Results.Json(new { error = "eBay's item lookup is unavailable right now.", detail = ex.Message }, statusCode: 502); }
+});
+
 app.MapGet("/api/sold-comps", async (string q, decimal? cost, decimal? ask, decimal? buyerShipping,
     bool? fresh, EbayService ebay, TerapeakService terapeak, IMarketplaceRepository marketplace,
     NetProceedsCalculator net, FeeProfile fees, ActionLog log, OnboardingStore onboarding) =>
