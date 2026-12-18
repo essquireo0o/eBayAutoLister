@@ -2232,6 +2232,15 @@ public class EbayService(
               </BestOfferDetails>
               """
             : "";
+        // Automatic offer rules ride on ListingDetails in the Trading API.
+        if (req.BestOfferEnabled && (req.AutoAcceptPrice.HasValue || req.AutoDeclinePrice.HasValue))
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            bestOfferXml += "<ListingDetails>"
+                + (req.AutoAcceptPrice is > 0 ? $"<BestOfferAutoAcceptPrice currencyID=\"USD\">{req.AutoAcceptPrice.Value.ToString("F2", inv)}</BestOfferAutoAcceptPrice>" : "")
+                + (req.AutoDeclinePrice is > 0 ? $"<MinimumBestOfferPrice currencyID=\"USD\">{req.AutoDeclinePrice.Value.ToString("F2", inv)}</MinimumBestOfferPrice>" : "")
+                + "</ListingDetails>";
+        }
 
         var xml = $"""
             <?xml version="1.0" encoding="utf-8"?>
