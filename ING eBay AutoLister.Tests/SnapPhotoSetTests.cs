@@ -62,6 +62,10 @@ public class SnapPhotoSetTests
             Percentile25 = 20m,
             Percentile75 = 45m,
             LocalWeight = 1m,
+            LocalPricedComparables =
+            [
+                new MarketplaceComparableResult { Title = "Lot of 3 matched units", SoldPrice = 30m, Quantity = 3 },
+            ],
         };
 
         SnapJudge.AddPriceEvidence(result, new PriceBasis { Sources = [source] }, estimate);
@@ -69,6 +73,14 @@ public class SnapPhotoSetTests
         Assert.Equal(source, Assert.Single(result.PriceSources));
         Assert.Equal(rangeExpected ? 20m : (decimal?)null, result.CompLow);
         Assert.Equal(rangeExpected ? 45m : (decimal?)null, result.CompHigh);
+        Assert.Equal(rangeExpected ? 45m : (decimal?)null, result.TopEndPrice);
+        if (estimate.IdentityVerified)
+        {
+            var example = Assert.Single(result.SoldCompExamples);
+            Assert.Equal(30m, example.SoldPrice);
+            Assert.Equal(3, example.LotQuantity);
+        }
+        else Assert.Empty(result.SoldCompExamples);
     }
 }
 
