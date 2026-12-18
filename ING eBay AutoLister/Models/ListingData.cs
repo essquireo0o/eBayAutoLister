@@ -86,6 +86,7 @@ public class AnalyzeRequest
 {
     public string ImageBase64 { get; set; } = "";
     public string MimeType { get; set; } = "image/jpeg";
+    public bool PhotoDraft { get; set; }
 }
 
 public class AnalyzeUrlRequest { public string Url { get; set; } = ""; }
