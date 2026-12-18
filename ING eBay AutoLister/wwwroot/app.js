@@ -19228,6 +19228,9 @@
     on('pl-create-btn', 'click', createPhotoFolder);
     on('pl-new-model', 'keydown', e => { if (e.key === 'Enter') createPhotoFolder(); });
     on('pl-refresh', 'click', () => loadPhotoLibrary());
+    window.addEventListener('focus', () => {
+      if (!$('photo-library-section')?.classList.contains('hidden')) loadPhotoLibrary();
+    });
     on('pl-close', 'click', closePhotoLibrarySection);
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !$('photo-library-section')?.classList.contains('hidden')) closePhotoLibrarySection();
@@ -19298,7 +19301,7 @@
     const title  = $('pl-detail-title');
     const grid   = $('pl-photo-grid');
 
-    $('pl-drop-zone')?.classList.toggle('hidden', !folder);
+    $('pl-drop-zone')?.classList.toggle('hidden', !folder || folder.modelKey === 'SnapWorth captures');
     if (title) title.textContent = folder ? folder.modelKey : 'Select a model';
     if (!grid) return;
 
@@ -19310,7 +19313,7 @@
     grid.innerHTML = photos.length
       ? photos.map((url, index) => `
         <figure class="pl-photo">
-          <img src="${esc(url)}" alt="${esc(folder.modelKey)} representative photo"
+          <img src="${esc(url)}" alt="${esc(folder.modelKey)} photo"
                loading="${index === 0 ? 'eager' : 'lazy'}" ${index === 0 ? 'fetchpriority="high"' : ''}
                data-view="${esc(url)}" />
           <figcaption class="pl-photo-actions">
@@ -19401,7 +19404,8 @@
 
   async function deleteLibraryPhoto(url) {
     const fileName = url.split('/').pop();
-    if (!confirm(`Remove ${fileName} from ${plSelected}?\n\nFuture listings of this model stop using it; already-published listings keep their copy.`)) return;
+    const note = plSelected === 'SnapWorth captures' ? '' : '\n\nFuture listings of this model stop using it; already-published listings keep their copy.';
+    if (!confirm(`Remove ${fileName} from ${plSelected}?${note}`)) return;
     try {
       const res  = await fetch('/api/photos/library/delete', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },

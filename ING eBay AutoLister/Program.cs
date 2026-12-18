@@ -1,4 +1,4 @@
-﻿using ING_eBay_AutoLister.Models;
+using ING_eBay_AutoLister.Models;
 using ING_eBay_AutoLister.Services;
 using Microsoft.Extensions.Hosting.WindowsServices;
 
@@ -303,6 +303,7 @@ builder.Services.AddSingleton<ListingDatabase>();
 builder.Services.AddSingleton<ImageGenerationService>();
 builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton<PhotoLibrary>();
+if (HostedAuth.IsHostedBuild) builder.Services.AddSingleton(new SnapWorthCaptures(dataDir));
 builder.Services.AddSingleton<PhotoEnhancer>();
 // The seller's phone as the photo-box camera, with the shutter still on this screen.
 // Its own listener on its own port — see PhoneCapture for why it is not a route here.
@@ -9850,11 +9851,22 @@ app.MapGet("/api/photos/default-folders", (PhotoLibrary photos) => Results.Ok(ph
 // NewestAtUtc rides along so the screen can open on the folder that was just filled. The order
 // stays alphabetical: the folder LIST is a list of names and should read like one — it is only
 // the initial SELECTION that has to follow the photographs.
-app.MapGet("/api/photos/library", (PhotoLibrary photos) =>
-    Results.Ok(photos.GetAllFolders().Select(f => new
+if (HostedAuth.IsHostedBuild) SnapWorthCaptures.Map(app);
+
+app.MapGet("/api/photos/library", (PhotoLibrary photos, HttpContext context) =>
+{
+    var folders = photos.GetAllFolders().Select(f => new
     {
         f.ModelKey, f.ImageCount, f.NewestAtUtc, photos = photos.ListPhotoUrlsNewestFirst(f.ModelKey),
-    })));
+    }).ToList();
+    if (HostedAuth.IsHostedBuild && HostedAuth.CurrentUserId(context) is long userId &&
+        context.RequestServices.GetRequiredService<SnapWorthCaptures>().List(userId) is { } captures)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        folders.Insert(0, new { captures.ModelKey, captures.ImageCount, NewestAtUtc = (DateTime?)captures.NewestAtUtc, photos = captures.Photos });
+    }
+    return Results.Ok(folders);
+});
 
 // ── Photo Box Camera ──────────────────────────────────────────────────────────
 // The phone camera, and why a hosted server cannot offer it: the capture page is served
@@ -10162,10 +10174,17 @@ app.MapPost("/api/photos/library/upload", async (LibraryUploadRequest req, Photo
 
 // Drop a single photo from a model's library — the seller culling a bad shot from the set that
 // every future unit of this model reuses. Already-published listings keep their uploaded copies.
-app.MapPost("/api/photos/library/delete", (LibraryDeleteRequest req, PhotoLibrary photos, ActionLog log) =>
+app.MapPost("/api/photos/library/delete", (LibraryDeleteRequest req, PhotoLibrary photos, ActionLog log, HttpContext context) =>
 {
     if (string.IsNullOrWhiteSpace(req.ModelKey) || string.IsNullOrWhiteSpace(req.FileName))
         return Results.BadRequest(new { error = "ModelKey and FileName are required" });
+    if (HostedAuth.IsHostedBuild && string.Equals(req.ModelKey, SnapWorthCaptures.Folder, StringComparison.Ordinal))
+    {
+        if (HostedAuth.CurrentUserId(context) is not long userId) return Results.Unauthorized();
+        return context.RequestServices.GetRequiredService<SnapWorthCaptures>().Delete(userId, req.FileName)
+            ? Results.Ok(new { deleted = true })
+            : Results.NotFound(new { error = "Photo not found" });
+    }
     if (!photos.DeletePhoto(req.ModelKey, req.FileName))
         return Results.NotFound(new { error = "Photo not found" });
     log.Add("Info", "Representative photo deleted", $"{req.ModelKey}/{req.FileName}");
