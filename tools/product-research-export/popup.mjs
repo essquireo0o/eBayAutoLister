@@ -1,5 +1,12 @@
 import { captureProductResearch } from './capture.mjs';
 import { addPage, countRows, fileName, toCsv, toJson } from './export.mjs';
+import { JOB_KEY } from './research.mjs';
+
+const automatic = document.getElementById('automatic');
+const keyword = document.getElementById('keyword');
+const format = document.getElementById('format');
+const start = document.getElementById('start');
+const automaticStatus = document.getElementById('automatic-status');
 
 const capture = document.getElementById('capture');
 const csv = document.getElementById('csv');
@@ -116,4 +123,35 @@ clear.addEventListener('click', async () => {
   }
 });
 
+function showJob(job) {
+  if (!job) return;
+  const running = job.status === 'running' && job.deadline > Date.now();
+  start.disabled = keyword.disabled = format.disabled = running;
+  start.textContent = running ? 'Searching Product Research…' : 'Search sold results and download';
+  automaticStatus.textContent = job.status === 'running' && !running
+    ? 'The previous search expired. Try again.' : job.detail;
+  automaticStatus.dataset.error = String(job.status === 'error');
+}
+
+automatic.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (start.disabled) return;
+  const request = { type: 'start-research', keyword: keyword.value, format: format.value };
+  start.disabled = true;
+  automaticStatus.textContent = 'Starting the search…';
+  automaticStatus.dataset.error = 'false';
+  try {
+    const response = await chrome.runtime.sendMessage(request);
+    if (!response?.ok) throw new Error(response?.error || 'The search could not start.');
+  } catch (error) {
+    start.disabled = false;
+    automaticStatus.textContent = error.message;
+    automaticStatus.dataset.error = 'true';
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes[JOB_KEY]) showJob(changes[JOB_KEY].newValue);
+});
+void chrome.storage.session.get(JOB_KEY).then(values => showJob(values[JOB_KEY]));
 void openBatch();

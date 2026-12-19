@@ -11,9 +11,20 @@
   <main>
     <p class="brand">ING</p>
     <h1>Product Research Export</h1>
-    <p>Run a search in eBay Seller Hub, then capture the results shown on the current page.</p>
-    <button id="capture" class="primary" disabled>Capture this page</button>
-    <section aria-label="Export batch">
+    <form id="automatic" aria-label="Automatic sold search">
+      <label for="keyword">Item, model, or keyword</label>
+      <input id="keyword" name="keyword" required minlength="2" maxlength="180" placeholder="e.g. Fluke 87V" autofocus>
+      <div class="format">
+        <label for="format">Export format</label>
+        <select id="format" name="format"><option value="csv">CSV</option><option value="json">JSON</option></select>
+      </div>
+      <button id="start" class="primary" type="submit">Search sold results and download</button>
+      <p id="automatic-status" role="status" aria-live="polite">Uses your signed-in eBay Chrome session.</p>
+    </form>
+    <details>
+      <summary>Capture more pages manually</summary>
+      <button id="capture" disabled>Capture this page</button>
+      <section aria-label="Export batch">
       <p id="count">0 pages · 0 rows</p>
       <p id="status" role="status" aria-live="polite">Connecting to this tab…</p>
       <div class="exports">
@@ -21,8 +32,9 @@
         <button id="json" disabled>Download JSON</button>
       </div>
       <button id="clear" class="clear" disabled>Clear batch</button>
-    </section>
-    <p class="hint">To collect more results, go to the next eBay page and capture it again.</p>
+      </section>
+      <p class="hint">To collect more results, go to the next eBay page and capture it again.</p>
+    </details>
   </main>
 </body>
 </html>

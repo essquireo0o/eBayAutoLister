@@ -1,14 +1,23 @@
 {
   "manifest_version": 3,
   "name": "ING Product Research Export",
-  "description": "Save visible eBay Product Research results to CSV or JSON.",
-  "version": "1.0.0",
-  "minimum_chrome_version": "102",
+  "description": "Open eBay Product Research, run a sold search, and export the visible results.",
+  "version": "1.1.0",
+  "minimum_chrome_version": "110",
   "permissions": [
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "downloads"
   ],
+  "host_permissions": [
+    "https://www.ebay.com/sh/research*",
+    "https://ebay.com/sh/research*"
+  ],
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  },
   "action": {
     "default_title": "ING Product Research Export",
     "default_popup": "popup.html"

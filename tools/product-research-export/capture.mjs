@@ -5,7 +5,7 @@ export function captureProductResearch() {
   const ebay = url => url.protocol === 'https:' &&
     marketplaces.some(tld => url.hostname === 'ebay.' + tld || url.hostname.endsWith('.ebay.' + tld));
   if (!ebay(here) || !/^\/sh\/research(?:\/|$)/i.test(here.pathname)) {
-    return { error: 'Open Seller Hub → Research → Product Research in this tab first.' };
+    return { state: 'wrong-page', error: 'Open Seller Hub → Research → Product Research in this tab first.' };
   }
 
   const clean = value => (value || '').replace(/\s+/g, ' ').trim();
@@ -13,6 +13,13 @@ export function captureProductResearch() {
   const visible = element => !!element?.getClientRects().length &&
     !element.closest('[hidden], [aria-hidden="true"]') && getComputedStyle(element).visibility === 'visible';
   const main = document.querySelector('main, [role="main"], #mainContent') || document.body;
+  const challenge = [...document.querySelectorAll('input[type="password"], iframe[title*="captcha" i], h1, h2')]
+    .filter(visible).some(element => element.matches('input, iframe') ||
+      /^(security (check|measure)|verify (your identity|you are human)|access denied|sign in to ebay)\b/i.test(element.innerText.trim()));
+  if (challenge) return { state: 'blocked', error: 'Finish signing in or verifying your account in eBay first.' };
+  if ([...main.querySelectorAll('[aria-busy="true"], [role="progressbar"]')].some(visible)) {
+    return { state: 'loading', error: 'Product Research is still loading.' };
+  }
   const itemLink = element => {
     for (const link of element.querySelectorAll('a[href]')) {
       if (!visible(link)) continue;
@@ -93,7 +100,7 @@ export function captureProductResearch() {
   const selected = candidates[0];
   if (!selected) {
     if (/\b(no results found|no listings match|no data available|couldn.t find any results)\b/i.test(text(main))) {
-      return { error: 'eBay shows no results for this search. Try changing the filters.' };
+      return { state: 'empty', error: 'eBay shows no results for this search. Try changing the filters.' };
     }
     return { error: 'No readable result rows. Run a Product Research search and wait for the listings to appear.' };
   }
@@ -105,7 +112,7 @@ export function captureProductResearch() {
     if (safeParams.has(key)) confirmed.searchParams.append(key, value.slice(0, 400));
   }
   confirmed.searchParams.sort();
-  const search = [...main.querySelectorAll('input[type="search"], input[name="keywords"], input[aria-label*="keyword" i]')].find(visible);
+  const search = [...main.querySelectorAll('input[placeholder*="Enter keywords" i], input[placeholder*="MPN" i], input[name="keywords"], input[aria-label*="keyword" i], input[type="search"]')].find(visible);
   const currentPage = [...main.querySelectorAll('[aria-current="page"]')].find(visible);
   const stats = {};
   const names = [
