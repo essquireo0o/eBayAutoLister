@@ -147,6 +147,12 @@ public sealed class UpdateChecker(IHttpClientFactory httpFactory, ActionLog log)
     }
 
     /// <summary>Strips a leading "v" and anything after the numbers: "v2.2.0-beta" -> "2.2.0".</summary>
+    /// <summary>
+    /// The answer for a build that has nothing to install: the hosted app, where the server is
+    /// updated for everyone and a "get the update" banner would point at the desktop download.
+    /// </summary>
+    public static UpdateStatus NothingToInstall() => new(CurrentVersion, null, false, DownloadUrl, null);
+
     public static string Normalize(string tag)
     {
         var s = tag.Trim().TrimStart('v', 'V');

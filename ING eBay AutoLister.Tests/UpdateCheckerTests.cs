@@ -68,4 +68,25 @@ public class UpdateCheckerTests
         Assert.DoesNotContain("github", UpdateChecker.DownloadUrl, StringComparison.OrdinalIgnoreCase);
         Assert.StartsWith("https://", UpdateChecker.DownloadUrl);
     }
+
+    [Fact]
+    public void The_hosted_app_never_offers_an_update()
+    {
+        // On app.inglisting.com the banner said "Version X is out. Get the update" and linked to the
+        // desktop download. A browser user has nothing to install, so the hosted answer is always no.
+        var status = UpdateChecker.NothingToInstall();
+        Assert.False(status.UpdateAvailable);
+        Assert.Null(status.Latest);
+
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "ING eBay AutoLister", "Program.cs")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var program = File.ReadAllText(Path.Combine(dir!.FullName, "ING eBay AutoLister", "Program.cs"));
+        var at = program.IndexOf("app.MapGet(\"/api/update/check\"", StringComparison.Ordinal);
+        Assert.True(at >= 0);
+        var handler = program.Substring(at, 400);
+        Assert.Contains("HostedAuth.IsHostedBuild", handler);
+        Assert.Contains("? UpdateChecker.NothingToInstall()", handler);
+    }
 }

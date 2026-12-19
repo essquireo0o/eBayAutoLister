@@ -9446,8 +9446,13 @@ app.MapPost("/api/ebay/exchange-redirect-url", async (EbayOAuthRedirectRequest r
 
 // Is there a newer version than the one running? Answers from cache, and answers "no" on every
 // failure — a version check is never worth interrupting someone's listing session over.
+// The hosted app always answers "no": the person in the browser has nothing to install, the server
+// is what gets updated, and "Version X is out, get the update" on a website sent them to download
+// a desktop program they are not using.
 app.MapGet("/api/update/check", async (UpdateChecker updates, bool? force, CancellationToken ct) =>
-    Results.Ok(await updates.CheckAsync(force ?? false, ct)));
+    Results.Ok(HostedAuth.IsHostedBuild
+        ? UpdateChecker.NothingToInstall()
+        : await updates.CheckAsync(force ?? false, ct)));
 
 #if !HOSTED
 // Where the automatic install stands (downloading, ready, installing, refused), for the banner.
