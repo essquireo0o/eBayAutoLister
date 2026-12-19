@@ -408,7 +408,8 @@ builder.Services.AddSingleton<CouponService>();
 // C:\INGListing\Data\Marketplace.db (populated by a separate collector process). Feeds the
 // Opportunity Finder's Supplier File Analyzer with real local comps before falling back to
 // Terapeak. See ExternalMarketplaceDb / MarketplaceRepository for the read-only guarantees.
-builder.Services.AddSingleton<ExternalMarketplaceDb>();
+builder.Services.AddSingleton(sp => new ExternalMarketplaceDb(
+    sp.GetRequiredService<IConfiguration>()["Marketplace:DatabasePath"]));
 builder.Services.AddSingleton<MarketplaceRepository>();
 // Hosted sold-comps path — queries comps.php on inglisting.com (ing_sold_listings MariaDB) and
 // reuses the exact same ComparableMatcher scoring as the local repo. Selected below when
