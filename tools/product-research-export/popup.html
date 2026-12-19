@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ING Product Research Export</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.mjs"></script>
+</head>
+<body>
+  <main>
+    <p class="brand">ING</p>
+    <h1>Product Research Export</h1>
+    <p>Run a search in eBay Seller Hub, then capture the results shown on the current page.</p>
+    <button id="capture" class="primary" disabled>Capture this page</button>
+    <section aria-label="Export batch">
+      <p id="count">0 pages · 0 rows</p>
+      <p id="status" role="status" aria-live="polite">Connecting to this tab…</p>
+      <div class="exports">
+        <button id="csv" disabled>Download CSV</button>
+        <button id="json" disabled>Download JSON</button>
+      </div>
+      <button id="clear" class="clear" disabled>Clear batch</button>
+    </section>
+    <p class="hint">To collect more results, go to the next eBay page and capture it again.</p>
+  </main>
+</body>
+</html>
