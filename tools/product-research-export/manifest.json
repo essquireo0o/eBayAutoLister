@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "ING Product Research Export",
   "description": "Run background eBay sold research and sync results to ING Listing.",
-  "version": "1.3.0",
-  "minimum_chrome_version": "116",
+  "version": "1.3.1",
+  "minimum_chrome_version": "120",
   "permissions": [
     "activeTab",
     "scripting",

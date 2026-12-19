@@ -4,7 +4,7 @@ export const IDLE_SETTINGS = 'idle-research-settings';
 export const IDLE_RESULTS = 'idle-research-state';
 export const IDLE_ALARM = 'idle-product-research';
 export const IDLE_SECONDS = 300;
-export const SEARCH_INTERVAL_MS = 30 * 60 * 1000;
+export const SEARCH_INTERVAL_MS = 25_000;
 export const DEFAULT_TERMS = ['Panasonic Toughbook', 'Antminer ASIC miner', 'Canaan AvalonMiner', 'Fluke multimeter', 'Milwaukee M18 Fuel', 'Nintendo Switch OLED'];
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;

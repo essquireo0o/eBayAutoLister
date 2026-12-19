@@ -43,8 +43,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 async function ensureIdleAlarm() {
-  if (!(await chrome.alarms.get(IDLE_ALARM))) {
-    await chrome.alarms.create(IDLE_ALARM, { delayInMinutes: 1, periodInMinutes: 5 });
+  const alarm = await chrome.alarms.get(IDLE_ALARM);
+  if (!alarm || alarm.periodInMinutes !== 0.5) {
+    await chrome.alarms.create(IDLE_ALARM, { delayInMinutes: 0.5, periodInMinutes: 0.5 });
   }
 }
 void ensureIdleAlarm().then(checkIdle);
