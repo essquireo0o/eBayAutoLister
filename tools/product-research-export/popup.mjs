@@ -1,7 +1,7 @@
 import { captureProductResearch } from './capture.mjs';
 import { addPage, countRows, fileName, toCsv, toJson } from './export.mjs';
 import { JOB_KEY } from './research.mjs';
-import { IDLE_RESULTS, IDLE_SETTINGS, idleCsv, idleSettings, rankIdleItems } from './idle.mjs';
+import { IDLE_RESULTS, IDLE_SETTINGS, antiqueDemand, idleCsv, idleSettings, rankIdleItems } from './idle.mjs';
 
 const idleEnabled = document.getElementById('idle-enabled');
 const idleTerms = document.getElementById('idle-terms');
@@ -172,6 +172,18 @@ function showIdle() {
     ? idleReport.detail || 'Waiting for the first background search.'
     : 'Background research is off.';
   topSellers.replaceChildren();
+  document.getElementById('demand-status').textContent = ranked.length
+    ? ranked.length + ' qualifying listings across checked searches.' : 'No high-demand listings from the latest scans yet.';
+  const antiques = antiqueDemand(idleReport.scans, preferences);
+  const antiqueList = document.getElementById('antique-demand');
+  antiqueList.replaceChildren();
+  document.getElementById('antique-status').textContent = antiques.length
+    ? 'Recent sold listings by search, highest first.' : 'Waiting for antique research.';
+  for (const item of antiques) {
+    const row = document.createElement('li');
+    row.textContent = item.term + ' · ' + item.recent + ' recently sold listings';
+    antiqueList.append(row);
+  }
   for (const item of ranked.slice(0, 10)) {
     const li = document.createElement('li');
     const title = document.createElement(item.url.startsWith('https://') ? 'a' : 'span');
@@ -182,7 +194,7 @@ function showIdle() {
       title.rel = 'noopener noreferrer';
     }
     const meta = document.createElement('small');
-    meta.textContent = item.sold.toLocaleString() + ' sold' + (item.price ? ' · ' + item.price : '') + ' · ' + item.term;
+    meta.textContent = item.sold.toLocaleString() + ' sold' + (item.price ? ' · ' + item.price : '') + ' · Last sold ' + item.lastSoldDate + ' · ' + item.term;
     li.append(title, meta);
     topSellers.append(li);
   }

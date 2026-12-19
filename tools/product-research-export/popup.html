@@ -29,7 +29,12 @@
       <p class="hint">Chrome rotates through your search terms in a minimized window, one search at a time.</p>
       <p id="idle-status" role="status" aria-live="polite">Loading idle research…</p>
       <p id="sync-status" class="hint" role="status">Waiting for the first database sync.</p>
+      <h2>High-demand listings</h2>
+      <p id="demand-status" class="hint">Scanning for recent sales.</p>
       <ol id="top-sellers" class="sellers"></ol>
+      <h2>Antique search activity</h2>
+      <p id="antique-status" class="hint">Waiting for antique research.</p>
+      <ul id="antique-demand" class="sellers"></ul>
       <button type="button" id="download-top" disabled>Download ranked CSV</button>
       <details>
         <summary>Choose search terms</summary>
@@ -37,7 +42,7 @@
         <textarea id="idle-terms" rows="5" maxlength="2200"></textarea>
         <button type="button" id="save-terms">Save search terms</button>
       </details>
-      <p class="hint">Ranks eBay’s displayed sold quantity on the pages checked.</p>
+      <p class="hint">High demand means at least 10 reported units sold and a last sale within 30 days. Antique activity counts distinct recently sold listings on the pages checked.</p>
     </section>
     <details>
       <summary>Capture more pages manually</summary>

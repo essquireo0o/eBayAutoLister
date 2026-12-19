@@ -5,9 +5,13 @@ export const IDLE_RESULTS = 'idle-research-state';
 export const IDLE_ALARM = 'idle-product-research';
 export const IDLE_SECONDS = 300;
 export const SEARCH_INTERVAL_MS = 25_000;
-export const DEFAULT_TERMS = ['Panasonic Toughbook', 'Antminer ASIC miner', 'Canaan AvalonMiner', 'Fluke multimeter', 'Milwaukee M18 Fuel', 'Nintendo Switch OLED'];
+export const ANTIQUE_TERMS = ['antique sterling silver flatware', 'antique pocket watch', 'antique transferware', 'antique brass candlesticks', 'vintage cast iron skillet', 'vintage fountain pen'];
+export const DEFAULT_TERMS = [...ANTIQUE_TERMS, 'Panasonic Toughbook', 'Antminer ASIC miner', 'Canaan AvalonMiner', 'Fluke multimeter', 'Milwaukee M18 Fuel', 'Nintendo Switch OLED'];
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+const WEEK = 7 * DAY;
+const DEMAND_WINDOW = 30 * DAY;
+const MIN_HIGH_DEMAND = 10;
 const key = value => String(value ?? '').trim().toLowerCase();
 const soldHeading = value => /^(?:(?:total|qty|quantity|units?|items?|number of|no of) )?sold(?: (?:qty|quantity|units?|items?|count))?$/
   .test(key(value).replace(/[^\p{L} ]/gu, ' ').replace(/\s+/g, ' ').trim());
@@ -28,6 +32,11 @@ export function idleSettings(value) {
 export function nextIdleSearch(settings, state = {}, now = Date.now()) {
   if (!settings.enabled || state.requiresSignIn) return null;
   if (Number.isFinite(state.attemptedAt) && now - state.attemptedAt < SEARCH_INTERVAL_MS) return null;
+  if (state.scans?.length) {
+    const checked = new Set(state.scans.map(scan => key(scan.term)));
+    const next = settings.terms.find(term => ANTIQUE_TERMS.includes(term) && !checked.has(key(term)) && key(term) !== key(state.lastTerm));
+    if (next) return next;
+  }
   const last = settings.terms.findIndex(term => key(term) === key(state.lastTerm));
   return settings.terms[(last + 1) % settings.terms.length];
 }
@@ -39,18 +48,35 @@ function units(value) {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+function soldDate(value) {
+  const match = /^([a-z]{3})\s+(\d{1,2}),\s+(\d{4})$/i.exec(String(value || '').trim());
+  if (!match) return '';
+  const month = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(match[1].toLowerCase());
+  if (month < 0) return '';
+  const day = Number(match[2]);
+  const date = new Date(Date.UTC(Number(match[3]), month, day));
+  return date.getUTCDate() === day ? date.toISOString().slice(0, 10) : '';
+}
+
+function recentlySold(item, now) {
+  const latest = Date.parse(item.lastSoldDate);
+  const today = new Date(now).setUTCHours(0, 0, 0, 0);
+  return Number.isFinite(latest) && latest <= today && today - latest <= DEMAND_WINDOW;
+}
+
 export function toIdleScan(term, page, now = Date.now()) {
   const checkedAt = new Date(now).toISOString();
   if (!page) return { term, checkedAt, siteSorted: false, items: [] };
   const total = page.columns.findIndex(soldHeading);
   const price = page.columns.findIndex(label => /(?:avg|average)?\s*sold price|^price$/i.test(label));
   const details = page.columns.findIndex(label => label === 'Displayed details');
+  const date = page.columns.findIndex(label => /^(?:date last sold|last sold(?: date)?|date sold|sold date)$/i.test(label.trim()));
   const items = page.rows.flatMap(row => {
     const displayed = row.values[details] ?? '';
     const line = displayed.split('\n').find(line => /^(?:total sold:\s*[\d,\s]+|[\d,\s]+(?: units?)? sold)$/i.test(line.trim()));
     const sold = units(total >= 0 ? row.values[total] : line?.replace(/^total sold:\s*/i, ''));
     return !sold || !row.title ? [] : [{
-      title: row.title, url: row.listingUrl, sold, price: row.values[price] || '', term, checkedAt,
+      title: row.title, url: row.listingUrl, sold, price: row.values[price] || '', term, checkedAt, lastSoldDate: soldDate(row.values[date]),
     }];
   });
   return { term, checkedAt, siteSorted: page.siteSorted === true, items };
@@ -68,6 +94,7 @@ export function rankIdleItems(scans, settings, now = Date.now()) {
   for (const scan of scans ?? []) {
     if (!allowed.has(key(scan.term)) || now - Date.parse(scan.checkedAt) > WEEK) continue;
     for (const item of scan.items) {
+      if (item.sold < MIN_HIGH_DEMAND || !recentlySold(item, now)) continue;
       const id = item.url.match(/\/itm\/(?:[^/]+\/)?(\d+)/)?.[1] || key(item.title);
       const old = seen.get(id);
       if (!old || item.sold > old.sold || (item.sold === old.sold && item.checkedAt > old.checkedAt)) seen.set(id, item);
@@ -76,10 +103,21 @@ export function rankIdleItems(scans, settings, now = Date.now()) {
   return [...seen.values()].sort((a, b) => b.sold - a.sold || b.checkedAt.localeCompare(a.checkedAt) || a.title.localeCompare(b.title));
 }
 
+export function antiqueDemand(scans, settings, now = Date.now()) {
+  const terms = new Set(settings.terms.map(key));
+  return (scans ?? []).filter(scan => terms.has(key(scan.term)) &&
+    (/\b(?:antique|vintage)\b/i.test(scan.term)) && now - Date.parse(scan.checkedAt) <= WEEK)
+    .map(scan => ({
+      term: scan.term,
+      recent: new Set(scan.items.filter(item => recentlySold(item, now)).map(item => item.url || key(item.title))).size,
+    }))
+    .sort((a, b) => b.recent - a.recent || a.term.localeCompare(b.term));
+}
+
 export function idleCsv(items) {
   return csvRows([
-    ['Rank', 'Item title', 'Total sold', 'Displayed sold price', 'Research keyword', 'Captured at (UTC)', 'eBay item URL'],
-    ...items.map((item, i) => [i + 1, item.title, item.sold, item.price, item.term, item.checkedAt, item.url]),
+    ['Rank', 'Item title', 'Total sold', 'Displayed sold price', 'Last sold date', 'Research keyword', 'Captured at (UTC)', 'eBay item URL'],
+    ...items.map((item, i) => [i + 1, item.title, item.sold, item.price, item.lastSoldDate, item.term, item.checkedAt, item.url]),
   ]);
 }
 
