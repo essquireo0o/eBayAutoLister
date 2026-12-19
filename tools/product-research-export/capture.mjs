@@ -1,5 +1,5 @@
 // This function is injected into the active tab's isolated world. Keep it self-contained.
-export function captureProductResearch() {
+export function captureProductResearch(advance = false) {
   const here = new URL(location.href);
   const marketplaces = ['com', 'ca', 'co.uk', 'com.au', 'de', 'fr', 'it', 'es', 'at', 'be', 'ch', 'ie', 'nl', 'pl'];
   const ebay = url => url.protocol === 'https:' &&
@@ -19,6 +19,19 @@ export function captureProductResearch() {
   if (challenge) return { state: 'blocked', error: 'Finish signing in or verifying your account in eBay first.' };
   if ([...main.querySelectorAll('[aria-busy="true"], [role="progressbar"]')].some(visible)) {
     return { state: 'loading', error: 'Product Research is still loading.' };
+  }
+  if (advance) {
+    const controls = [...main.querySelectorAll('button, a[href], [role="button"]')].filter(visible);
+    const regions = 'nav, [role="navigation"], [class*="pagination" i], [data-testid*="pagination" i]';
+    const next = controls.find(element => {
+      const label = clean(element.getAttribute('aria-label') || element.getAttribute('title') || text(element));
+      return element.relList?.contains('next') ||
+        /^next page(?:\s*[,:(]\s*\d+\)?)?$/i.test(label) ||
+        (/^next$/i.test(label) && element.closest(regions));
+    });
+    if (!next || next.disabled || next.getAttribute('aria-disabled') === 'true') return { state: 'end' };
+    next.click();
+    return { state: 'advanced' };
   }
   const itemLink = element => {
     for (const link of element.querySelectorAll('a[href]')) {

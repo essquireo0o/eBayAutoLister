@@ -1,6 +1,8 @@
 export const RESEARCH_URL = 'https://www.ebay.com/sh/research?marketplace=EBAY-US&tabName=SOLD';
 export const JOB_KEY = 'automatic-research-job';
 export const JOB_TIMEOUT_MS = 75_000;
+export const MAX_CAPTURE_PAGES = 3;
+export const MAX_CAPTURE_ROWS = 150;
 
 export function readRequest(message) {
   const keyword = typeof message.keyword === 'string' ? message.keyword.trim().replace(/\s+/g, ' ') : '';

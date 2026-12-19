@@ -1,7 +1,7 @@
 import { queueResearchPage, syncResearch } from './sync.mjs';
 import { captureProductResearch } from './capture.mjs';
 import { addPage, fileName, toCsv, toJson } from './export.mjs';
-import { JOB_KEY, JOB_TIMEOUT_MS, RESEARCH_URL, readRequest, sameKeyword, submitProductResearch } from './research.mjs';
+import { JOB_KEY, JOB_TIMEOUT_MS, MAX_CAPTURE_PAGES, MAX_CAPTURE_ROWS, RESEARCH_URL, readRequest, sameKeyword, submitProductResearch } from './research.mjs';
 import {
   IDLE_ALARM, IDLE_RESULTS, IDLE_SETTINGS, idleSettings, nextIdleSearch,
   rankIdleItems, sortProductResearchBySold, storeIdleScan, toIdleScan,
@@ -134,6 +134,63 @@ async function soldPage(task, keyword, deadline, progress = async () => {}) {
     : 'The Product Research search form did not become ready.');
 }
 
+async function soldCapture(task, keyword, deadline, progress = async () => {}) {
+  let page = await soldPage(task, keyword, deadline, progress);
+  if (!page) return null;
+
+  const first = page;
+  const rows = new Map();
+  const rowKey = row => row.listingUrl || JSON.stringify([row.title, row.values]);
+  const signature = value => JSON.stringify(value.rows.map(rowKey));
+  let pages = 0;
+
+  while (pages < MAX_CAPTURE_PAGES) {
+    for (const row of page.rows) {
+      if (!rows.has(rowKey(row))) rows.set(rowKey(row), row);
+      if (rows.size >= MAX_CAPTURE_ROWS) break;
+    }
+    pages++;
+    if (rows.size >= MAX_CAPTURE_ROWS || pages === MAX_CAPTURE_PAGES || Date.now() >= deadline) break;
+    stopIfCancelled(task);
+    const previousSignature = signature(page);
+    const previousNumber = Number.parseInt(page.pageNumber, 10);
+    const step = await execute(task.tabId, captureProductResearch, [true]);
+    if (step?.state === 'blocked' || step?.state === 'wrong-page') {
+      throw new ResearchAccessError('eBay needs you to sign in or finish verification. Then run a manual search to resume idle research.');
+    }
+    if (step?.state !== 'advanced') break;
+    await progress('Captured ' + rows.size + ' sold results. Waiting for the next page…');
+
+    const pageDeadline = Math.min(deadline, Date.now() + 10_000);
+    let next;
+    while (Date.now() < pageDeadline) {
+      await wait(600);
+      stopIfCancelled(task);
+      const result = await execute(task.tabId, captureProductResearch);
+      if (result?.state === 'blocked' || result?.state === 'wrong-page') {
+        throw new ResearchAccessError('eBay needs you to sign in or finish verification. Then run a manual search to resume idle research.');
+      }
+      if (result?.state === 'empty') break;
+      const candidate = result?.page;
+      if (!candidate?.rows.length || !sameKeyword(candidate.keyword, keyword)) continue;
+      const candidateNumber = Number.parseInt(candidate.pageNumber, 10);
+      if (Number.isFinite(previousNumber) && Number.isFinite(candidateNumber) && candidateNumber <= previousNumber) continue;
+      if (signature(candidate) === previousSignature || !candidate.rows.some(row => !rows.has(rowKey(row)))) continue;
+      if (JSON.stringify(candidate.columns) !== JSON.stringify(first.columns)) break;
+      next = candidate;
+      break;
+    }
+    if (!next) break;
+    page = next;
+  }
+  return {
+    ...first,
+    capturedAt: page.capturedAt,
+    pageNumber: pages > 1 ? (first.pageNumber || '1') + '–' + (page.pageNumber || pages) : first.pageNumber,
+    rows: [...rows.values()],
+  };
+}
+
 async function resumeIdleAfterManualSearch() {
   const state = (await chrome.storage.local.get(IDLE_RESULTS))[IDLE_RESULTS];
   if (state?.requiresSignIn) {
@@ -146,7 +203,7 @@ async function runManual(task, { keyword, format }) {
   let job = { status: 'running', keyword, format, deadline, detail: 'Opening eBay Product Research…' };
   try {
     await saveJob(job);
-    const page = await soldPage(task, keyword, deadline, async detail => {
+    const page = await soldCapture(task, keyword, deadline, async detail => {
       job = { ...job, tabId: task.tabId, detail };
       await saveJob(job);
     });
@@ -168,7 +225,7 @@ async function runManual(task, { keyword, format }) {
     await syncResearch();
     const n = page.rows.length;
     await saveJob({ ...job, status: 'done', downloadId, detail: 'Exported ' + n + (n === 1 ? ' sold result' : ' sold results') +
-      ' from the first page. Check Chrome Downloads.' });
+      '. Check Chrome Downloads.' });
   } catch (error) {
     await saveJob({ ...job, status: 'error', detail: error instanceof Error ? error.message : 'The search could not finish.' });
   } finally {
@@ -192,7 +249,7 @@ async function checkIdle() {
     if (!term) return;
     state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail: 'Checking sold listings for ' + term + '…' };
     await saveIdle(state);
-    const page = await soldPage(task, term, Date.now() + JOB_TIMEOUT_MS);
+    const page = await soldCapture(task, term, Date.now() + JOB_TIMEOUT_MS);
     stopIfCancelled(task);
     if (page) { await queueResearchPage(page); await syncResearch(); }
     const scan = toIdleScan(term, page);
