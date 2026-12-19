@@ -292,6 +292,7 @@ builder.Services.AddSingleton<EbayService>();
 builder.Services.AddSingleton(sp => AmazonOptions.FromCredentials(
     sp.GetRequiredService<CredentialsStore>().Get(), builder.Configuration));
 builder.Services.AddSingleton<AmazonService>();
+builder.Services.AddSingleton<AmazonPriceService>();   // read-only: what an item is asking on Amazon right now
 // What Amazon requires per product type. The schema cache is a singleton because it owns a folder
 // and serialises writes to it; the service is one because the cache is. See AmazonSchemaCache.
 builder.Services.AddSingleton<AmazonSchemaCache>();
@@ -2110,10 +2111,23 @@ app.MapGet("/api/ebay/item", async (string id, EbayService ebay, CancellationTok
 
 app.MapGet("/api/sold-comps", async (string q, decimal? cost, decimal? ask, decimal? buyerShipping,
     bool? fresh, EbayService ebay, TerapeakService terapeak, IMarketplaceRepository marketplace,
+    bool? snapMarket, string? condition, ProductNormalizer normalizer, ComparableMatcher matcher,
+    AmazonPriceService amazonPrices, CancellationToken ct,
     NetProceedsCalculator net, FeeProfile fees, ActionLog log, OnboardingStore onboarding) =>
 {
     if (string.IsNullOrWhiteSpace(q))
         return Results.BadRequest(new { error = "Query is required." });
+
+    // SnapWorth's "Market prices" card: the same item priced per market (sold history, eBay asking, Amazon asking).
+    if (snapMarket is true)
+    {
+        var query = q.Trim();
+        if (query.Length > 200)
+            return Results.BadRequest(new { error = "Enter an item title of up to 200 characters." });
+        condition = condition is { Length: <= 40 } ? condition : null;
+        var sources = await SnapMarketPrices.LookupAsync(query, condition, ebay, marketplace, normalizer, matcher, amazonPrices, ct);
+        return Results.Ok(new { sources });
+    }
 
     var justScraped = fresh == true;
 
