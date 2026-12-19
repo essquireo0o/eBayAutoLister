@@ -8,12 +8,50 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = 9476
 LIMIT = 512 * 1024
 REMOTE_IMPORT = r'''
-import datetime,json,sqlite3,sys
+import datetime,decimal,json,re,sqlite3,sys
 from urllib.parse import urlsplit,parse_qs
 db='/var/lib/docker/volumes/ing-listing-engine_ing-listing-data/_data/ING AutoLister/App_Data/ing_listing_engine.db'
 def valid(condition):
  if not condition: raise ValueError('invalid snapshot')
+def materialize(conn, owner, query, market, doc, stamp):
+ conn.execute("""create table if not exists browser_research_comps (
+    user_id integer not null, query_key text not null, marketplace text not null,
+    row_index integer not null, title text not null, listing_url text not null,
+    average_sold_price_cents integer, average_shipping_cents integer,
+    total_units_sold integer, last_sold_date text, captured_at text not null,
+    primary key(user_id,query_key,marketplace,row_index))""")
+ conn.execute("""create index if not exists ix_browser_research_comps_listing
+    on browser_research_comps(user_id,listing_url)""")
+ conn.execute("""create index if not exists ix_browser_research_comps_title
+    on browser_research_comps(user_id,title collate nocase)""")
+ conn.execute('delete from browser_research_comps where user_id=? and query_key=? and marketplace=?',(owner,query,market))
+ columns={key.casefold().strip():i for i,key in enumerate(doc['columns'])}
+ def field(row, name):
+  i=columns.get(name)
+  values=row.get('values',[])
+  return values[i].strip() if i is not None and i<len(values) else ''
+ def money(value):
+  m=re.match(r'^\$([0-9][0-9,]*\.[0-9]{2})(?:\s|$)',value)
+  return int(decimal.Decimal(m[1].replace(',',''))*100) if m else None
+ def qty(value):
+  return int(value.replace(',','')) if re.fullmatch(r'\d{1,3}(?:,\d{3})+|\d+',value) else None
+ def date(value):
+  try: return datetime.datetime.strptime(value,'%b %d, %Y').date().isoformat()
+  except ValueError: return None
+ entries=[(owner,query,market,i,row['title'],row.get('listingUrl',''),
+  money(field(row,'avg sold price')),money(field(row,'avg shipping')),qty(field(row,'total sold')),
+  date(field(row,'date last sold')),stamp) for i,row in enumerate(doc['rows'])]
+ conn.executemany('insert into browser_research_comps values(?,?,?,?,?,?,?,?,?,?,?)',entries)
+ return len(entries)
 try:
+ if '--backfill' in sys.argv:
+  with sqlite3.connect('file:'+db+'?mode=rw',uri=True,timeout=15) as c:
+   owner=c.execute('select id from users where lower(email)=?',('ns@ingmining.com',)).fetchone()
+   valid(owner is not None)
+   scans=c.execute('select query_key,marketplace,captured_at,payload from browser_research_snapshots where user_id=?',(owner[0],)).fetchall()
+   count=sum(materialize(c,owner[0],q,m,json.loads(payload),stamp) for q,m,stamp,payload in scans)
+   print(json.dumps({'ok':True,'snapshots':len(scans),'comps':count}))
+  sys.exit(0)
  raw=sys.stdin.buffer.read(524289)
  valid(len(raw)<=524288)
  p=json.loads(raw)
@@ -49,7 +87,10 @@ try:
     row_count=excluded.row_count,payload=excluded.payload
     where excluded.captured_at>browser_research_snapshots.captured_at""",
     (owner[0],' '.join(term.casefold().split()),market,stamp,len(rows),json.dumps(view,separators=(',',':'))))
- print(json.dumps({'ok':True,'rows':len(rows)}))
+  q=' '.join(term.casefold().split())
+  current=c.execute('select captured_at,payload from browser_research_snapshots where user_id=? and query_key=? and marketplace=?',(owner[0],q,market)).fetchone()
+  count=materialize(c,owner[0],q,market,json.loads(current[1]),current[0])
+ print(json.dumps({'ok':True,'rows':count}))
 except (ValueError,KeyError,TypeError):
  print(json.dumps({'ok':False,'invalid':True}))
 '''
