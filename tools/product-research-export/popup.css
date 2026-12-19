@@ -6,7 +6,7 @@
 }
 body { margin: 0; min-width: 328px; max-width: 390px; }
 main { display: grid; gap: 13px; padding: 20px; }
-h1, p { margin: 0; }
+h1, h2, p { margin: 0; }
 h1 { font-size: 23px; line-height: 1.15; letter-spacing: -.025em; }
 .brand { color: #e6bf69; font-size: 12px; font-weight: 800; letter-spacing: .16em; }
 p { color: #c0cecf; }
@@ -34,7 +34,7 @@ button:disabled { cursor: default; opacity: .5; }
 form, details { border-top: 1px solid #34505a; padding-top: 12px; }
 form { display: grid; gap: 8px; }
 label { font-weight: 650; }
-input, select {
+input, select, textarea {
   box-sizing: border-box;
   min-height: 39px;
   border: 1px solid #45626a;
@@ -44,8 +44,21 @@ input, select {
   font: inherit;
   padding: 6px 9px;
 }
-input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #ffdb8a; outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #ffdb8a; outline-offset: 2px; }
 .format { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 summary { cursor: pointer; font-weight: 650; }
 details > button, details > section, details > .hint { margin-top: 9px; }
+.idle-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+h2 { font-size: 16px; line-height: 1.25; }
+.idle-toggle { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.idle-toggle input { min-height: 18px; width: 18px; padding: 0; accent-color: #e6bf69; }
+#idle-status { color: #edf4f3; }
+.sellers { margin: 0; padding-left: 22px; max-height: 290px; overflow: auto; }
+.sellers:empty { display: none; }
+.sellers li { padding: 7px 0 7px 3px; border-bottom: 1px solid #34505a; }
+.sellers li::marker { color: #e6bf69; font-weight: 750; }
+.sellers a { color: #edf4f3; font-weight: 650; text-decoration: underline; }
+.sellers small { display: block; color: #bbcdce; }
+.idle-panel details label { display: block; margin: 8px 0 4px; }
+textarea { width: 100%; resize: vertical; }
 details > button { width: 100%; }

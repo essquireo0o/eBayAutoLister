@@ -1,6 +1,17 @@
 import { captureProductResearch } from './capture.mjs';
 import { addPage, countRows, fileName, toCsv, toJson } from './export.mjs';
 import { JOB_KEY } from './research.mjs';
+import { IDLE_RESULTS, IDLE_SETTINGS, idleCsv, idleSettings, rankIdleItems } from './idle.mjs';
+
+const idleEnabled = document.getElementById('idle-enabled');
+const idleTerms = document.getElementById('idle-terms');
+const idleStatus = document.getElementById('idle-status');
+const topSellers = document.getElementById('top-sellers');
+const downloadTop = document.getElementById('download-top');
+const saveTerms = document.getElementById('save-terms');
+let preferences = idleSettings();
+let idleReport = {};
+let ranked = [];
 
 const automatic = document.getElementById('automatic');
 const keyword = document.getElementById('keyword');
@@ -84,16 +95,20 @@ capture.addEventListener('click', async () => {
   }
 });
 
-function download(extension, data, mime) {
-  if (!batch.length || busy) return;
+function saveDownload(filename, data, mime) {
   const url = URL.createObjectURL(new Blob([data], { type: mime }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = fileName(batch, extension);
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function download(extension, data, mime) {
+  if (!batch.length || busy) return;
+  saveDownload(fileName(batch, extension), data, mime);
   clearArmed = false;
   message('Sent ' + countRows(batch) + ' results to Chrome Downloads.');
   render();
@@ -150,8 +165,66 @@ automatic.addEventListener('submit', async event => {
   }
 });
 
+function showIdle() {
+  idleEnabled.checked = preferences.enabled;
+  ranked = rankIdleItems(idleReport.scans, preferences);
+  idleStatus.textContent = preferences.enabled
+    ? idleReport.detail || 'Waiting for Chrome to become idle.'
+    : 'Idle research is off.';
+  topSellers.replaceChildren();
+  for (const item of ranked.slice(0, 10)) {
+    const li = document.createElement('li');
+    const title = document.createElement(item.url.startsWith('https://') ? 'a' : 'span');
+    title.textContent = item.title;
+    if (title.tagName === 'A') {
+      title.href = item.url;
+      title.target = '_blank';
+      title.rel = 'noopener noreferrer';
+    }
+    const meta = document.createElement('small');
+    meta.textContent = item.sold.toLocaleString() + ' sold' + (item.price ? ' · ' + item.price : '') + ' · ' + item.term;
+    li.append(title, meta);
+    topSellers.append(li);
+  }
+  downloadTop.disabled = ranked.length === 0;
+}
+
+async function saveIdleSettings(next) {
+  try {
+    preferences = idleSettings(next);
+    await chrome.storage.local.set({ [IDLE_SETTINGS]: preferences });
+    showIdle();
+  } catch {
+    idleStatus.textContent = 'Chrome could not save the idle settings. Try again.';
+  }
+}
+
+idleEnabled.addEventListener('change', () => saveIdleSettings({ ...preferences, enabled: idleEnabled.checked }));
+saveTerms.addEventListener('click', async () => {
+  const terms = idleTerms.value.split(/\r?\n/);
+  await saveIdleSettings({ ...preferences, terms });
+  idleTerms.value = preferences.terms.join('\n');
+});
+downloadTop.addEventListener('click', () => {
+  if (ranked.length) saveDownload('ebay-top-sellers-' + new Date().toISOString().slice(0, 10) + '.csv',
+    idleCsv(ranked), 'text/csv;charset=utf-8');
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes[JOB_KEY]) showJob(changes[JOB_KEY].newValue);
+  if (area !== 'local') return;
+  if (changes[IDLE_SETTINGS]) {
+    preferences = idleSettings(changes[IDLE_SETTINGS].newValue);
+    if (document.activeElement !== idleTerms) idleTerms.value = preferences.terms.join('\n');
+  }
+  if (changes[IDLE_RESULTS]) idleReport = changes[IDLE_RESULTS].newValue ?? {};
+  if (changes[IDLE_SETTINGS] || changes[IDLE_RESULTS]) showIdle();
+});
+void chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS]).then(values => {
+  preferences = idleSettings(values[IDLE_SETTINGS]);
+  idleReport = values[IDLE_RESULTS] ?? {};
+  idleTerms.value = preferences.terms.join('\n');
+  showIdle();
 });
 void chrome.storage.session.get(JOB_KEY).then(values => showJob(values[JOB_KEY]));
 void openBatch();

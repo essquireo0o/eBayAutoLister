@@ -1,32 +1,70 @@
 import { captureProductResearch } from './capture.mjs';
 import { addPage, fileName, toCsv, toJson } from './export.mjs';
 import { JOB_KEY, JOB_TIMEOUT_MS, RESEARCH_URL, readRequest, sameKeyword, submitProductResearch } from './research.mjs';
+import {
+  IDLE_ALARM, IDLE_RESULTS, IDLE_SECONDS, IDLE_SETTINGS, idleSettings, nextIdleSearch,
+  rankIdleItems, sortProductResearchBySold, storeIdleScan, toIdleScan,
+} from './idle.mjs';
 
-let running = false;
+let running = null;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-const save = job => chrome.storage.session.set({ [JOB_KEY]: job });
+const saveJob = job => chrome.storage.session.set({ [JOB_KEY]: job });
+const saveIdle = idle => chrome.storage.local.set({ [IDLE_RESULTS]: idle });
+
+class ResearchAccessError extends Error {}
+class ResearchCancelled extends Error {}
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type !== 'start-research' || sender.id !== chrome.runtime.id ||
       sender.url !== chrome.runtime.getURL('popup.html')) return;
   if (running) {
-    reply({ error: 'A Product Research search is already running.' });
+    reply({ error: 'A Product Research search is already running. Try again in a moment.' });
     return;
   }
   try {
     const request = readRequest(message);
-    running = true;
-    void run(request);
+    const task = { kind: 'manual', cancelled: false };
+    running = task;
+    void runManual(task, request);
     reply({ ok: true });
   } catch (error) {
     reply({ error: error.message });
   }
 });
 
+chrome.idle.setDetectionInterval(IDLE_SECONDS);
+function onMachineState(machine) {
+  if (machine === 'active') {
+    if (running?.kind === 'idle') running.cancelled = true;
+  } else {
+    void checkIdle();
+  }
+}
+chrome.idle.onStateChanged.addListener(onMachineState);
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === IDLE_ALARM) void checkIdle();
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[IDLE_SETTINGS]) return;
+  if (!idleSettings(changes[IDLE_SETTINGS].newValue).enabled && running?.kind === 'idle') running.cancelled = true;
+  else void checkIdle();
+});
+
+async function ensureIdleAlarm() {
+  if (!(await chrome.alarms.get(IDLE_ALARM))) {
+    await chrome.alarms.create(IDLE_ALARM, { delayInMinutes: 1, periodInMinutes: 5 });
+  }
+}
+void ensureIdleAlarm();
+
+function stopIfCancelled(task) {
+  if (task.cancelled) throw new ResearchCancelled('Idle research paused when Chrome became active.');
+}
+
 async function execute(tabId, func, args = []) {
   let tab;
   try { tab = await chrome.tabs.get(tabId); }
-  catch { throw new Error('The Product Research tab was closed. Start a new search to try again.'); }
+  catch { throw new Error('The Product Research tab was closed.'); }
   if (tab.status !== 'complete') return null;
   try {
     const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
@@ -34,66 +72,147 @@ async function execute(tabId, func, args = []) {
   } catch {
     // The page can unload between tabs.get and injection when eBay submits the form.
     const latest = await chrome.tabs.get(tabId).catch(() => null);
-    if (!latest) throw new Error('The Product Research tab was closed. Start a new search to try again.');
+    if (!latest) throw new Error('The Product Research tab was closed.');
     if (latest.status === 'loading') return null;
-    throw new Error('Open the eBay tab and sign in or finish any verification it requests, then run the search again.');
+    throw new ResearchAccessError('Open the eBay tab and sign in or finish any verification it requests, then run a manual search.');
   }
 }
 
-async function run({ keyword, format }) {
+async function soldPage(task, keyword, deadline, progress = async () => {}) {
+  stopIfCancelled(task);
+  const tab = await chrome.tabs.create({ active: task.kind !== 'idle' });
+  if (!Number.isInteger(tab.id)) throw new Error('Chrome could not open Product Research.');
+  task.tabId = tab.id;
+  await progress('Waiting for the Product Research form…');
+  stopIfCancelled(task);
+  await chrome.tabs.update(tab.id, { url: RESEARCH_URL });
+  let submitted = false;
+  let sortClicks = 0;
+  let sorted = false;
+  let beforeSort;
+  let sortDeadline = 0;
+  while (Date.now() < deadline) {
+    stopIfCancelled(task);
+    if (!submitted) {
+      const state = await execute(tab.id, submitProductResearch, [keyword]);
+      if (state === 'blocked') throw new ResearchAccessError('eBay needs you to sign in or finish verification. Then run a manual search to resume idle research.');
+      if (state === 'submitted') {
+        submitted = true;
+        await progress('Search submitted. Waiting for sold results…');
+      }
+    } else {
+      const result = await execute(tab.id, captureProductResearch);
+      stopIfCancelled(task);
+      if (result?.state === 'empty') return beforeSort ?? null;
+      if (result?.state === 'wrong-page' || result?.state === 'blocked') {
+        throw new ResearchAccessError('eBay left Product Research. Check the eBay tab, then run a manual search.');
+      }
+      if (beforeSort && Date.now() >= sortDeadline) return beforeSort;
+      if (result?.page?.rows?.length && sameKeyword(result.page.keyword, keyword)) {
+        if (task.kind === 'idle' && !sorted) {
+          const state = await execute(tab.id, sortProductResearchBySold, [sortClicks]);
+          if (state === 'clicked') {
+            beforeSort ??= { ...result.page, resultType: result.page.resultType || 'SOLD', siteSorted: false };
+            sortDeadline = Date.now() + 7000;
+            sortClicks++;
+            await wait(900);
+            continue;
+          }
+          if (state === 'sorted' && sortClicks > 0) {
+            sorted = true;
+            // Read a fresh copy once the sort indicator has changed.
+            await wait(350);
+            continue;
+          }
+          sorted = state === 'sorted';
+        }
+        return { ...result.page, resultType: result.page.resultType || 'SOLD', siteSorted: sorted };
+      }
+    }
+    await wait(600);
+  }
+  throw new Error(submitted
+    ? 'The sold results did not finish loading. Try the search again.'
+    : 'The Product Research search form did not become ready.');
+}
+
+async function resumeIdleAfterManualSearch() {
+  const state = (await chrome.storage.local.get(IDLE_RESULTS))[IDLE_RESULTS];
+  if (state?.requiresSignIn) {
+    await saveIdle({ ...state, requiresSignIn: false, detail: 'eBay research is connected. Waiting for the next idle search.' });
+  }
+}
+
+async function runManual(task, { keyword, format }) {
   const deadline = Date.now() + JOB_TIMEOUT_MS;
   let job = { status: 'running', keyword, format, deadline, detail: 'Opening eBay Product Research…' };
   try {
-    await save(job);
-    const tab = await chrome.tabs.create({ active: true });
-    if (!Number.isInteger(tab.id)) throw new Error('Chrome could not open Product Research.');
-    job = { ...job, tabId: tab.id, detail: 'Waiting for the Product Research form…' };
-    await save(job);
-    await chrome.tabs.update(tab.id, { url: RESEARCH_URL });
-    let submitted = false;
-    while (Date.now() < deadline) {
-      if (!submitted) {
-        const state = await execute(tab.id, submitProductResearch, [keyword]);
-        if (state === 'blocked') throw new Error('eBay needs you to sign in or finish verification. Use the tab that opened, then try again.');
-        if (state === 'submitted') {
-          submitted = true;
-          job = { ...job, detail: 'Search submitted. Waiting for sold results…' };
-          await save(job);
-        }
-      } else {
-        const result = await execute(tab.id, captureProductResearch);
-        if (result?.state === 'empty') {
-          await save({ ...job, status: 'done', detail: 'eBay returned no sold results for ' + keyword + '.' });
-          return;
-        }
-        if (result?.state === 'wrong-page' || result?.state === 'blocked') {
-          throw new Error('eBay left Product Research. Check the browser tab, then run the search again.');
-        }
-        if (result?.page?.rows?.length && sameKeyword(result.page.keyword, keyword)) {
-          const page = { ...result.page, resultType: result.page.resultType || 'SOLD' };
-          const key = 'research-tab-' + tab.id;
-          const previous = (await chrome.storage.session.get(key))[key] ?? [];
-          await chrome.storage.session.set({ [key]: addPage(previous, page) });
-          const data = format === 'csv' ? toCsv([page]) : toJson([page]);
-          const mime = format === 'csv' ? 'text/csv' : 'application/json';
-          const downloadId = await chrome.downloads.download({
-            url: 'data:' + mime + ';charset=utf-8,' + encodeURIComponent(data),
-            filename: fileName([page], format), saveAs: false,
-          });
-          const n = page.rows.length;
-          await save({ ...job, status: 'done', downloadId, detail: 'Exported ' + n + (n === 1 ? ' sold result' : ' sold results') +
-            ' from the first page. Check Chrome Downloads.' });
-          return;
-        }
-      }
-      await wait(600);
+    await saveJob(job);
+    const page = await soldPage(task, keyword, deadline, async detail => {
+      job = { ...job, tabId: task.tabId, detail };
+      await saveJob(job);
+    });
+    await resumeIdleAfterManualSearch();
+    if (!page) {
+      await saveJob({ ...job, status: 'done', detail: 'eBay returned no sold results for ' + keyword + '.' });
+      return;
     }
-    throw new Error(submitted
-      ? 'The sold results did not finish loading. Check the Product Research tab or try the search again.'
-      : 'The Product Research search form did not become ready. Check the eBay tab and try again.');
+    const key = 'research-tab-' + task.tabId;
+    const previous = (await chrome.storage.session.get(key))[key] ?? [];
+    await chrome.storage.session.set({ [key]: addPage(previous, page) });
+    const data = format === 'csv' ? toCsv([page]) : toJson([page]);
+    const mime = format === 'csv' ? 'text/csv' : 'application/json';
+    const downloadId = await chrome.downloads.download({
+      url: 'data:' + mime + ';charset=utf-8,' + encodeURIComponent(data),
+      filename: fileName([page], format), saveAs: false,
+    });
+    const n = page.rows.length;
+    await saveJob({ ...job, status: 'done', downloadId, detail: 'Exported ' + n + (n === 1 ? ' sold result' : ' sold results') +
+      ' from the first page. Check Chrome Downloads.' });
   } catch (error) {
-    await save({ ...job, status: 'error', detail: error instanceof Error ? error.message : 'The search could not finish.' });
+    await saveJob({ ...job, status: 'error', detail: error instanceof Error ? error.message : 'The search could not finish.' });
   } finally {
-    running = false;
+    running = null;
+  }
+}
+
+async function checkIdle() {
+  if (running) return;
+  const task = { kind: 'idle', cancelled: false };
+  running = task;
+  let state;
+  let term;
+  try {
+    const machine = await chrome.idle.queryState(IDLE_SECONDS);
+    const stored = await chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS]);
+    const settings = idleSettings(stored[IDLE_SETTINGS]);
+    state = stored[IDLE_RESULTS] ?? {};
+    if (task.cancelled) return;
+    term = nextIdleSearch(settings, state, machine);
+    if (!term) return;
+    state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail: 'Checking sold listings for ' + term + '…' };
+    await saveIdle(state);
+    const page = await soldPage(task, term, Date.now() + JOB_TIMEOUT_MS);
+    stopIfCancelled(task);
+    const scan = toIdleScan(term, page);
+    const scans = storeIdleScan(state.scans, scan, settings);
+    const n = scan.items.length;
+    await saveIdle({ ...state, scans, detail: n
+      ? 'Ranked ' + n + ' results for ' + term + '.'
+      : 'eBay returned no results with a sold quantity for ' + term + '.' });
+    const ranked = rankIdleItems(scans, settings);
+    await chrome.action.setBadgeBackgroundColor({ color: '#23766c' });
+    await chrome.action.setBadgeText({ text: ranked.length ? 'TOP' : '' });
+  } catch (error) {
+    if (term && state) {
+      const wasCancelled = error instanceof ResearchCancelled;
+      const requiresSignIn = error instanceof ResearchAccessError;
+      await saveIdle({ ...state, requiresSignIn, detail: wasCancelled
+        ? 'Idle research paused. It will resume when Chrome is idle again.'
+        : error instanceof Error ? error.message : 'The idle search could not finish.' });
+    }
+  } finally {
+    if (task.tabId) await chrome.tabs.remove(task.tabId).catch(() => {});
+    running = null;
   }
 }

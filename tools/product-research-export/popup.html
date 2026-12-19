@@ -21,6 +21,23 @@
       <button id="start" class="primary" type="submit">Search sold results and download</button>
       <p id="automatic-status" role="status" aria-live="polite">Uses your signed-in eBay Chrome session.</p>
     </form>
+    <section class="idle-panel" aria-labelledby="idle-heading">
+      <div class="idle-header">
+        <h2 id="idle-heading">Top sellers found while idle</h2>
+        <label class="idle-toggle"><input id="idle-enabled" type="checkbox" checked> On</label>
+      </div>
+      <p class="hint">One sold search after 5 minutes idle, then up to one every 30 minutes while you’re away.</p>
+      <p id="idle-status" role="status" aria-live="polite">Loading idle research…</p>
+      <ol id="top-sellers" class="sellers"></ol>
+      <button type="button" id="download-top" disabled>Download ranked CSV</button>
+      <details>
+        <summary>Choose search terms</summary>
+        <label for="idle-terms">Products or categories, one per line</label>
+        <textarea id="idle-terms" rows="5" maxlength="2200"></textarea>
+        <button type="button" id="save-terms">Save search terms</button>
+      </details>
+      <p class="hint">Ranks eBay’s displayed sold quantity on the pages checked.</p>
+    </section>
     <details>
       <summary>Capture more pages manually</summary>
       <button id="capture" disabled>Capture this page</button>

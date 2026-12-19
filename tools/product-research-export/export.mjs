@@ -23,6 +23,10 @@ function csvCell(value) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
+export function csvRows(records) {
+  return '\uFEFF' + records.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
 export function toCsv(batch) {
   const displayed = [...new Set(batch.flatMap(page => page.columns))];
   const headings = [...fields.map(([label]) => label), 'eBay item URL', 'Item title', ...displayed.map(label => 'Result: ' + label)];
@@ -33,7 +37,7 @@ export function toCsv(batch) {
       records.push([...fields.map(([, key]) => page[key]), row.listingUrl, row.title, ...displayed.map(label => row.values[indexes.get(label)] ?? '')]);
     }
   }
-  return '\uFEFF' + records.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return csvRows(records);
 }
 
 export function toJson(batch) {

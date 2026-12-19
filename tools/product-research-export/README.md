@@ -8,6 +8,12 @@ A local Chrome extension for eBay Product Research, formerly Terapeak. Enter an 
 2. Choose **Load unpacked** and select the folder containing **manifest.json**. If that folder is already installed and its files have been updated, click **Reload** on the extension card.
 3. Optionally pin **ING Product Research Export** from the Chrome Extensions menu.
 
+## Rank sellers while Chrome is idle
+
+Idle research starts enabled. The extension runs one search after five minutes without input and can repeat every 30 minutes if Chrome is still idle. It rotates through the search terms in the popup, uses a background tab, and pauses when you return. If eBay asks you to sign in or verify, finish in eBay and run a regular search in the extension to resume idle research.
+
+Open **Top sellers found while idle** to see the latest ranked results or save them with **Download ranked CSV**. Use **Choose search terms** to change the products it looks up, or switch **On** off to stop idle scans. The ranking uses eBay's displayed sold quantity on the first page of each monitored search. It asks eBay to sort that page by units sold when the results table offers that control.
+
 ## Run a sold search
 
 1. Sign in to eBay in Chrome as usual.
