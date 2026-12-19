@@ -27,7 +27,7 @@ export async function syncResearch() {
         continue;
       }
       delete pending[id];
-      await chrome.storage.local.set({ [KEY]: pending, [STATUS]: 'Synced ' + result.rows + ' rows to Marketplace.db on this PC.' });
+      await chrome.storage.local.set({ [KEY]: pending, [STATUS]: 'Synced ' + result.rows + ' rows to Marketplace.db.' });
     } catch {
       await chrome.storage.local.set({ [STATUS]: 'Database sync waiting for the Windows connection.' });
       return;

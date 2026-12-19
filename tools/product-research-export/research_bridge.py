@@ -5,6 +5,8 @@ import json
 import pathlib
 import re
 import sqlite3
+import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -67,7 +69,7 @@ def save_snapshot(raw, database=MARKETPLACE_DB):
         valid(not link.geturl() or (link.scheme=='https' and link.hostname in ('www.ebay.com','ebay.com') and link.path.startswith('/itm/')))
     view={k:p[k] for k in ('capturedAt','sourceUrl','keyword','marketplace','resultType','pageNumber','columns','rows','stats') if k in p}
     with sqlite3.connect(database.as_uri()+'?mode=rw',uri=True,timeout=15) as c:
-        owner=0  # One local Chrome profile feeds this PC's database.
+        owner=0  # Research comes from the configured owner Chrome profile.
         c.execute("""create table if not exists browser_research_snapshots (
     user_id integer not null, query_key text not null, marketplace text not null,
     captured_at text not null, row_count integer not null, payload text not null,
@@ -86,7 +88,32 @@ def save_snapshot(raw, database=MARKETPLACE_DB):
     return count
 
 
-def serve(extension_id):
+def forward_snapshot(raw, host):
+    key = pathlib.Path.home() / '.ssh' / 'ing_hetzner'
+    command = [
+        'ssh.exe', '-T', '-i', str(key), '-o', 'BatchMode=yes',
+        '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
+        '-o', 'ConnectTimeout=8', f'root@{host}',
+        '/usr/local/sbin/ing-marketplace-research-import',
+    ]
+    try:
+        result = subprocess.run(
+            command, input=raw, capture_output=True, timeout=30,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise OSError('Marketplace server is unavailable') from exc
+    if result.returncode == 22:
+        raise ValueError('invalid snapshot')
+    if result.returncode:
+        raise OSError('Marketplace server rejected the write')
+    try:
+        return int(result.stdout)
+    except ValueError as exc:
+        raise OSError('Unexpected Marketplace server response') from exc
+
+
+def serve(extension_id, remote_host=None):
     origin = 'chrome-extension://' + extension_id
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_): pass
@@ -119,7 +146,8 @@ def serve(extension_id):
                     self.respond(413, {'ok': False})
                     return
                 payload = self.rfile.read(size)
-                self.respond(200, {'ok': True, 'rows': save_snapshot(payload)})
+                rows = forward_snapshot(payload, remote_host) if remote_host else save_snapshot(payload)
+                self.respond(200, {'ok': True, 'rows': rows})
             except (TypeError, KeyError, ValueError):
                 self.respond(422, {'ok': False})
             except (OSError, sqlite3.Error):
@@ -130,8 +158,20 @@ def serve(extension_id):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('extension_id')
+    parser.add_argument('extension_id', nargs='?')
+    parser.add_argument('--remote-host')
+    parser.add_argument('--import-local', type=pathlib.Path)
     args = parser.parse_args()
-    if not re.fullmatch(r'[a-p]{32}', args.extension_id):
-        parser.error('Invalid Chrome extension ID')
-    serve(args.extension_id)
+    if args.import_local:
+        try:
+            print(save_snapshot(sys.stdin.buffer.read(LIMIT + 1), args.import_local))
+        except (TypeError, KeyError, ValueError):
+            sys.exit(22)
+        except (OSError, sqlite3.Error):
+            sys.exit(23)
+    else:
+        if not re.fullmatch(r'[a-p]{32}', args.extension_id or ''):
+            parser.error('Invalid Chrome extension ID')
+        if args.remote_host and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', args.remote_host):
+            parser.error('Invalid Marketplace host')
+        serve(args.extension_id, args.remote_host)
