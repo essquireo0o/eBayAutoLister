@@ -1,9 +1,10 @@
 import { queueResearchPage, syncResearch } from './sync.mjs';
 import { captureProductResearch } from './capture.mjs';
+import { MINER_PRIORITY_TERMS } from './mining-models.mjs';
 import { addPage, fileName, toCsv, toJson } from './export.mjs';
 import { JOB_KEY, JOB_TIMEOUT_MS, MAX_CAPTURE_PAGES, MAX_CAPTURE_ROWS, RESEARCH_URL, readRequest, sameKeyword, submitProductResearch } from './research.mjs';
 import {
-  IDLE_ALARM, IDLE_RESULTS, IDLE_SETTINGS, idleSettings, nextIdleSearch,
+  IDLE_ALARM, IDLE_RESULTS, IDLE_SETTINGS, idleSettings, minerPriorityIndex, nextIdleSearch,
   rankIdleItems, sortProductResearchBySold, storeIdleScan, toIdleScan,
 } from './idle.mjs';
 
@@ -239,6 +240,7 @@ async function checkIdle() {
   running = task;
   let state;
   let term;
+  let nextMinerIndex;
   try {
     await syncResearch();
     const stored = await chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS]);
@@ -247,7 +249,13 @@ async function checkIdle() {
     if (task.cancelled) return;
     term = nextIdleSearch(settings, state);
     if (!term) return;
-    state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail: 'Checking sold listings for ' + term + '…' };
+    const minerIndex = minerPriorityIndex(state);
+    const checkingMiner = minerIndex < MINER_PRIORITY_TERMS.length;
+    if (checkingMiner) nextMinerIndex = minerIndex + 1;
+    const detail = checkingMiner
+      ? 'Checking miner ' + nextMinerIndex + ' of ' + MINER_PRIORITY_TERMS.length + ' · ' + term
+      : 'Checking sold listings for ' + term + '…';
+    state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail };
     await saveIdle(state);
     const page = await soldCapture(task, term, Date.now() + JOB_TIMEOUT_MS);
     stopIfCancelled(task);
@@ -255,7 +263,7 @@ async function checkIdle() {
     const scan = toIdleScan(term, page);
     const scans = storeIdleScan(state.scans, scan, settings);
     const n = scan.items.length;
-    await saveIdle({ ...state, scans, detail: n
+    await saveIdle({ ...state, minerPriorityIndex: nextMinerIndex ?? state.minerPriorityIndex, scans, detail: n
       ? 'Ranked ' + n + ' results for ' + term + '.'
       : 'eBay returned no results with a sold quantity for ' + term + '.' });
     const ranked = rankIdleItems(scans, settings);
@@ -265,7 +273,9 @@ async function checkIdle() {
     if (term && state) {
       const wasCancelled = error instanceof ResearchCancelled;
       const requiresSignIn = error instanceof ResearchAccessError;
-      await saveIdle({ ...state, requiresSignIn, detail: wasCancelled
+      const advance = !wasCancelled && !requiresSignIn && nextMinerIndex !== undefined;
+      await saveIdle({ ...state, minerPriorityIndex: advance ? nextMinerIndex : state.minerPriorityIndex,
+        requiresSignIn, detail: wasCancelled
         ? 'Background research paused.'
         : error instanceof Error ? error.message : 'The idle search could not finish.' });
     }
