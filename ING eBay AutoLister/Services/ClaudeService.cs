@@ -420,6 +420,19 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
             - Use for a second sales hook or trust signal: "US Seller | Tested | Fast Ship"
             - Leave empty string if nothing meaningful to add
 
+            CONDITION (judge it from the photos — do not default to used):
+            - A factory-sealed, shrink-wrapped or unopened retail box, or an item whose original
+              manufacturer packaging and seals are plainly intact with no sign of use, is NEW. Set
+              Condition to NEW and leave ConditionDescription an empty string.
+            - For ASIC miners and electronics specifically, a sealed or unopened manufacturer carton
+              (for example a boxed Canaan Avalon, Bitmain Antminer, iBeLink, Goldshell or similar) is
+              NEW. Do not grade a sealed box as used just because you cannot see the device inside.
+            - Grade it used only when a photo shows the actual item out of its packaging with real,
+              visible wear, or a clear "open box" / "used" / "refurbished" marking. Match the grade to
+              the worst wear you can actually see, and never invent wear you cannot see.
+            - If the photos genuinely do not show whether it is sealed or opened, choose the condition
+              the photos best support rather than assuming used.
+
             {HtmlTemplateInstructions}
 
             ITEM SPECIFICS:
