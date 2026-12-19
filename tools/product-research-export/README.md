@@ -1,9 +1,7 @@
 # ING Product Research Export
 
-Chrome opens a minimized Product Research window for one sold search every 30 minutes while Chrome is running. It rotates the terms in Background research, closes the research window after each scan, and pauses after an eBay sign-in or verification screen. A successful manual search resumes collection. The existing CSV and JSON export controls still work.
+Chrome runs one sold search every 30 minutes in a minimized window while Chrome is running. Edit search terms and review sync status in the extension. A successful manual search after signing in to eBay resumes background collection.
 
-On the owner's Windows PC, the ING Product Research Background Sync task starts research_bridge.py at sign-in without a console. The bridge listens on 127.0.0.1:9476 and only accepts the unpacked extension's exact Chrome origin. It forwards validated US sold research over the owner's existing SSH connection. The extension keeps its most recent pending snapshot per term and retries on the next check.
+The Windows task ING Product Research Background Sync runs at sign-in without a console. The bridge listens on 127.0.0.1:9476 and accepts requests from the installed extension origin. It writes directly to C:\INGListing\Data\Marketplace.db on the PC. The extension retains pending snapshots for retry when the bridge is unavailable.
 
-The shared ING Listing database stores snapshots in browser_research_snapshots under the owner's account. The importer also upserts queryable rows in browser_research_comps with item title, listing URL, average sold price, shipping, sold quantity, and last sold date. Each refresh replaces the previous rows for the same account and search. It does not modify individual sold-sale records or the valuation cache. SnapWorth uses the same hosted engine; its existing valuation does not currently consume these observations.
-
-To update Chrome, reload ING Product Research Export from chrome://extensions. Open the extension to change the search terms, switch scheduling off, or see database sync status.
+The database keeps the original page context in browser_research_snapshots and queryable rows in browser_research_comps. Each accepted refresh updates its keyword and marketplace. The sold counts and prices preserve eBay's displayed grouped data. Existing SoldListings data is separate.
