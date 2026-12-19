@@ -400,9 +400,11 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
     // ── Image analysis → full listing ────────────────────────────────────────
 
     public Task<ListingData> AnalyzeImageAsync(string base64Image, string mimeType,
-        CancellationToken cancellationToken = default, bool photoDraft = false)
+        CancellationToken cancellationToken = default, bool photoDraft = false,
+        IReadOnlyList<(string Data, string MimeType)>? additionalImages = null)
     {
-        var prompt = photoDraft ? PhotoDraftPrompt : $"""
+        var images = AnalysisImages(base64Image, mimeType, additionalImages);
+        var prompt = (images.Count > 1 ? SeveralPhotosNote : "") + (photoDraft ? PhotoDraftPrompt : $"""
             You are an expert eBay seller and SEO specialist with 10+ years of experience.
             Analyze this product image and generate a complete, professional, SEO-optimized eBay listing.
 
@@ -432,23 +434,13 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
             - Enable Best Offer for used/collectible items
 
             {ListingSchema}
-            """;
+            """);
 
-        var messages = new List<Message>
-        {
-            new()
-            {
-                Role = RoleType.User,
-                Content =
-                [
-                    new ImageContent
-                    {
-                        Source = new ImageSource { MediaType = mimeType, Data = base64Image }
-                    },
-                    new TextContent { Text = prompt }
-                ]
-            }
-        };
+        var content = new List<ContentBase>();
+        foreach (var (data, type) in images)
+            content.Add(new ImageContent { Source = new ImageSource { MediaType = type, Data = data } });
+        content.Add(new TextContent { Text = prompt });
+        var messages = new List<Message> { new() { Role = RoleType.User, Content = content } };
 
         return CallModelAsync(
             () => new MessageParameters
@@ -463,8 +455,34 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
             cancellationToken);
     }
 
+    /// <summary>Most extra photos read alongside the first. Each one costs tokens and time.</summary>
+    internal const int MaxAdditionalAnalysisImages = 3;
+
+    /// <summary>The first photo, then up to three more that are not blank and not a repeat.</summary>
+    public static List<(string Data, string MimeType)> AnalysisImages(string base64Image, string mimeType,
+        IReadOnlyList<(string Data, string MimeType)>? additional)
+    {
+        var images = new List<(string Data, string MimeType)> { (base64Image, mimeType) };
+        foreach (var (data, type) in additional ?? [])
+        {
+            if (images.Count > MaxAdditionalAnalysisImages) break;
+            if (string.IsNullOrWhiteSpace(data) || images.Any(image => image.Data == data)) continue;
+            images.Add((data, string.IsNullOrWhiteSpace(type) ? "image/jpeg" : type));
+        }
+        return images;
+    }
+
+    public const string SeveralPhotosNote = """
+        The attached images are several photos of the SAME item: other angles, its packaging, or a close-up
+        of a label, nameplate or barcode sticker. Read every one. A model name or number, part number or
+        capacity printed on a label in ANY photo identifies the item: put it in the title, the MPN and the
+        item specifics, in preference to a generic description of the box.
+
+
+        """;
+
     private const string PhotoDraftPrompt = """
-        Fill an editable eBay draft using only the attached image. The image may show an unidentified
+        Fill an editable eBay draft using only what the attached photos show. They may show an unidentified
         antique, unbranded object or part. Give the most useful generic title and plain description
         supported by what you can see, even if you cannot establish the exact item. Capture its
         visible shape, color, pattern, components, readable markings and visible wear as applicable.

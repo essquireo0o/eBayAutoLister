@@ -1334,7 +1334,8 @@ app.MapPost("/api/analyze", async (AnalyzeRequest req, ClaudeService claude, Cre
             "Drop the photo in again, or use Browse rather than paste.");
 
     var answer = await Guarded(FailureDomain.Ai, "AI listing from photo", log,
-        () => claude.AnalyzeImageAsync(req.ImageBase64, req.MimeType, ct, req.PhotoDraft));
+        () => claude.AnalyzeImageAsync(req.ImageBase64, req.MimeType, ct, req.PhotoDraft,
+            req.AdditionalImages?.Select(image => (image.ImageBase64, image.MimeType)).ToList()));
 
     // Step four of the getting-started path. Guarded turns a failure into a 400, so only an
     // analysis that actually produced a draft ticks it — a bad key never looks like a success.

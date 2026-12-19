@@ -87,6 +87,14 @@ public class AnalyzeRequest
     public string ImageBase64 { get; set; } = "";
     public string MimeType { get; set; } = "image/jpeg";
     public bool PhotoDraft { get; set; }
+    /// <summary>More photos of the same item (other angles, a label or nameplate). At most three are read.</summary>
+    public List<AnalyzeImage>? AdditionalImages { get; set; }
+}
+
+public class AnalyzeImage
+{
+    public string ImageBase64 { get; set; } = "";
+    public string MimeType { get; set; } = "image/jpeg";
 }
 
 public class AnalyzeUrlRequest { public string Url { get; set; } = ""; }

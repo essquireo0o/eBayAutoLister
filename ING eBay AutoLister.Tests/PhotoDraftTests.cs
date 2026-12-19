@@ -40,5 +40,17 @@ public class PhotoDraftTests
         Assert.Equal(1, draft.Quantity);
         Assert.Empty(draft.ImageUrls);
     }
-}
 
+    [Fact]
+    public void EveryPhotoOfTheItemIsReadSoALabelCloseUpCanNameTheModel()
+    {
+        var images = ClaudeService.AnalysisImages("box", "image/jpeg",
+            [("label", "image/png"), ("", "image/jpeg"), ("box", "image/jpeg"), ("side", ""), ("back", "image/jpeg"), ("fifth", "image/jpeg")]);
+
+        Assert.Equal(["box", "label", "side", "back"], images.Select(image => image.Data));
+        Assert.Equal("image/png", images[1].MimeType);
+        Assert.Equal("image/jpeg", images[2].MimeType);
+        Assert.Single(ClaudeService.AnalysisImages("box", "image/jpeg", null));
+        Assert.Contains("label", ClaudeService.SeveralPhotosNote);
+    }
+}
