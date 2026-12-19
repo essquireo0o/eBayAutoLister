@@ -169,8 +169,8 @@ function showIdle() {
   idleEnabled.checked = preferences.enabled;
   ranked = rankIdleItems(idleReport.scans, preferences);
   idleStatus.textContent = preferences.enabled
-    ? idleReport.detail || 'Waiting for Chrome to become idle.'
-    : 'Idle research is off.';
+    ? idleReport.detail || 'Waiting for the first background search.'
+    : 'Background research is off.';
   topSellers.replaceChildren();
   for (const item of ranked.slice(0, 10)) {
     const li = document.createElement('li');
@@ -213,6 +213,7 @@ downloadTop.addEventListener('click', () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'session' && changes[JOB_KEY]) showJob(changes[JOB_KEY].newValue);
   if (area !== 'local') return;
+  if (changes['browser-research-sync-status']) document.getElementById('sync-status').textContent = changes['browser-research-sync-status'].newValue;
   if (changes[IDLE_SETTINGS]) {
     preferences = idleSettings(changes[IDLE_SETTINGS].newValue);
     if (document.activeElement !== idleTerms) idleTerms.value = preferences.terms.join('\n');
@@ -220,7 +221,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes[IDLE_RESULTS]) idleReport = changes[IDLE_RESULTS].newValue ?? {};
   if (changes[IDLE_SETTINGS] || changes[IDLE_RESULTS]) showIdle();
 });
-void chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS]).then(values => {
+void chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS, 'browser-research-sync-status']).then(values => {
+  if (values['browser-research-sync-status']) document.getElementById('sync-status').textContent = values['browser-research-sync-status'];
   preferences = idleSettings(values[IDLE_SETTINGS]);
   idleReport = values[IDLE_RESULTS] ?? {};
   idleTerms.value = preferences.terms.join('\n');

@@ -23,11 +23,12 @@
     </form>
     <section class="idle-panel" aria-labelledby="idle-heading">
       <div class="idle-header">
-        <h2 id="idle-heading">Top sellers found while idle</h2>
+        <h2 id="idle-heading">Background research</h2>
         <label class="idle-toggle"><input id="idle-enabled" type="checkbox" checked> On</label>
       </div>
-      <p class="hint">One sold search after 5 minutes idle, then up to one every 30 minutes while you’re away.</p>
+      <p class="hint">Chrome checks for new sold results every 30 minutes in a minimized window.</p>
       <p id="idle-status" role="status" aria-live="polite">Loading idle research…</p>
+      <p id="sync-status" class="hint" role="status">Waiting for the first database sync.</p>
       <ol id="top-sellers" class="sellers"></ol>
       <button type="button" id="download-top" disabled>Download ranked CSV</button>
       <details>

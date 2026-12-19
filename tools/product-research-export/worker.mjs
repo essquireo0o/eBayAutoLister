@@ -1,8 +1,9 @@
+import { queueResearchPage, syncResearch } from './sync.mjs';
 import { captureProductResearch } from './capture.mjs';
 import { addPage, fileName, toCsv, toJson } from './export.mjs';
 import { JOB_KEY, JOB_TIMEOUT_MS, RESEARCH_URL, readRequest, sameKeyword, submitProductResearch } from './research.mjs';
 import {
-  IDLE_ALARM, IDLE_RESULTS, IDLE_SECONDS, IDLE_SETTINGS, idleSettings, nextIdleSearch,
+  IDLE_ALARM, IDLE_RESULTS, IDLE_SETTINGS, idleSettings, nextIdleSearch,
   rankIdleItems, sortProductResearchBySold, storeIdleScan, toIdleScan,
 } from './idle.mjs';
 
@@ -32,15 +33,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   }
 });
 
-chrome.idle.setDetectionInterval(IDLE_SECONDS);
-function onMachineState(machine) {
-  if (machine === 'active') {
-    if (running?.kind === 'idle') running.cancelled = true;
-  } else {
-    void checkIdle();
-  }
-}
-chrome.idle.onStateChanged.addListener(onMachineState);
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === IDLE_ALARM) void checkIdle();
 });
@@ -55,10 +47,10 @@ async function ensureIdleAlarm() {
     await chrome.alarms.create(IDLE_ALARM, { delayInMinutes: 1, periodInMinutes: 5 });
   }
 }
-void ensureIdleAlarm();
+void ensureIdleAlarm().then(checkIdle);
 
 function stopIfCancelled(task) {
-  if (task.cancelled) throw new ResearchCancelled('Idle research paused when Chrome became active.');
+  if (task.cancelled) throw new ResearchCancelled('Background research switched off.');
 }
 
 async function execute(tabId, func, args = []) {
@@ -80,8 +72,13 @@ async function execute(tabId, func, args = []) {
 
 async function soldPage(task, keyword, deadline, progress = async () => {}) {
   stopIfCancelled(task);
-  const tab = await chrome.tabs.create({ active: task.kind !== 'idle' });
-  if (!Number.isInteger(tab.id)) throw new Error('Chrome could not open Product Research.');
+  let tab;
+  if (task.kind === 'idle') {
+    const window = await chrome.windows.create({ url: 'about:blank', state: 'minimized' });
+    task.windowId = window.id;
+    tab = window.tabs?.[0];
+  } else tab = await chrome.tabs.create({ active: true });
+  if (!Number.isInteger(tab?.id)) throw new Error('Chrome could not open Product Research.');
   task.tabId = tab.id;
   await progress('Waiting for the Product Research form…');
   stopIfCancelled(task);
@@ -139,7 +136,7 @@ async function soldPage(task, keyword, deadline, progress = async () => {}) {
 async function resumeIdleAfterManualSearch() {
   const state = (await chrome.storage.local.get(IDLE_RESULTS))[IDLE_RESULTS];
   if (state?.requiresSignIn) {
-    await saveIdle({ ...state, requiresSignIn: false, detail: 'eBay research is connected. Waiting for the next idle search.' });
+    await saveIdle({ ...state, requiresSignIn: false, detail: 'eBay research is connected. Waiting for the next background search.' });
   }
 }
 
@@ -153,6 +150,7 @@ async function runManual(task, { keyword, format }) {
       await saveJob(job);
     });
     await resumeIdleAfterManualSearch();
+    if (page) await queueResearchPage(page);
     if (!page) {
       await saveJob({ ...job, status: 'done', detail: 'eBay returned no sold results for ' + keyword + '.' });
       return;
@@ -166,6 +164,7 @@ async function runManual(task, { keyword, format }) {
       url: 'data:' + mime + ';charset=utf-8,' + encodeURIComponent(data),
       filename: fileName([page], format), saveAs: false,
     });
+    await syncResearch();
     const n = page.rows.length;
     await saveJob({ ...job, status: 'done', downloadId, detail: 'Exported ' + n + (n === 1 ? ' sold result' : ' sold results') +
       ' from the first page. Check Chrome Downloads.' });
@@ -183,17 +182,18 @@ async function checkIdle() {
   let state;
   let term;
   try {
-    const machine = await chrome.idle.queryState(IDLE_SECONDS);
+    await syncResearch();
     const stored = await chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS]);
     const settings = idleSettings(stored[IDLE_SETTINGS]);
     state = stored[IDLE_RESULTS] ?? {};
     if (task.cancelled) return;
-    term = nextIdleSearch(settings, state, machine);
+    term = nextIdleSearch(settings, state);
     if (!term) return;
     state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail: 'Checking sold listings for ' + term + '…' };
     await saveIdle(state);
     const page = await soldPage(task, term, Date.now() + JOB_TIMEOUT_MS);
     stopIfCancelled(task);
+    if (page) { await queueResearchPage(page); await syncResearch(); }
     const scan = toIdleScan(term, page);
     const scans = storeIdleScan(state.scans, scan, settings);
     const n = scan.items.length;
@@ -208,11 +208,12 @@ async function checkIdle() {
       const wasCancelled = error instanceof ResearchCancelled;
       const requiresSignIn = error instanceof ResearchAccessError;
       await saveIdle({ ...state, requiresSignIn, detail: wasCancelled
-        ? 'Idle research paused. It will resume when Chrome is idle again.'
+        ? 'Background research paused.'
         : error instanceof Error ? error.message : 'The idle search could not finish.' });
     }
   } finally {
-    if (task.tabId) await chrome.tabs.remove(task.tabId).catch(() => {});
+    if (task.windowId) await chrome.windows.remove(task.windowId).catch(() => {});
+    else if (task.tabId) await chrome.tabs.remove(task.tabId).catch(() => {});
     running = null;
   }
 }

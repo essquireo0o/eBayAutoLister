@@ -25,8 +25,8 @@ export function idleSettings(value) {
   return { enabled: value?.enabled !== false, terms: clean.length ? clean : [...DEFAULT_TERMS] };
 }
 
-export function nextIdleSearch(settings, state = {}, machine, now = Date.now()) {
-  if (!settings.enabled || !['idle', 'locked'].includes(machine) || state.requiresSignIn) return null;
+export function nextIdleSearch(settings, state = {}, now = Date.now()) {
+  if (!settings.enabled || state.requiresSignIn) return null;
   if (Number.isFinite(state.attemptedAt) && now - state.attemptedAt < SEARCH_INTERVAL_MS) return null;
   const last = settings.terms.findIndex(term => key(term) === key(state.lastTerm));
   return settings.terms[(last + 1) % settings.terms.length];
