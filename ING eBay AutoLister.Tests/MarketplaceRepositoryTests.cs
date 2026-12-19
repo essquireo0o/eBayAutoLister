@@ -159,4 +159,41 @@ public class MarketplaceRepositoryTests : IClassFixture<MarketplaceRepositoryFix
 
         Assert.Equal(ids.Count, ids.Distinct().Count());
     }
+
+    // The condition a caller passes is eBay's group word, not the wording on the row.
+    [Theory]
+    [InlineData("USED", "1002")]
+    [InlineData("USED_GOOD", "1002")]
+    [InlineData("Pre-Owned", "1002")]
+    public async Task SearchByKeywordAsync_UsedConditionGroup_FindsPreOwnedRows(string condition, string itemId)
+    {
+        var repo = CreateRepository();
+
+        var results = await repo.SearchByKeywordAsync("Antminer S19j Pro",
+            new MarketplaceSearchFilters { Condition = condition });
+
+        Assert.Contains(results, r => r.ItemId == itemId);
+    }
+
+    [Fact]
+    public async Task SearchByKeywordAsync_NewConditionGroup_FindsBrandNewAndSkipsPreOwned()
+    {
+        var repo = CreateRepository();
+
+        var fresh = await repo.SearchByKeywordAsync("Bitmain APW7 Power Supply",
+            new MarketplaceSearchFilters { Condition = "NEW" });
+        var used = await repo.SearchByKeywordAsync("Antminer S19j Pro",
+            new MarketplaceSearchFilters { Condition = "NEW" });
+
+        Assert.Contains(fresh, r => r.ItemId == "1001");
+        Assert.DoesNotContain(used, r => r.ItemId == "1002");
+    }
+
+    [Theory]
+    [InlineData("FOR_PARTS_OR_NOT_WORKING", "parts only")]
+    [InlineData("SELLER_REFURBISHED", "refurbished")]
+    [InlineData("Open Box", "open box")]
+    [InlineData("Dell", "Dell")]
+    public void ConditionPatterns_MapGroupsToStoredWordings(string condition, string expected) =>
+        Assert.Contains(expected, MarketplaceRepository.ConditionPatterns(condition));
 }

@@ -305,8 +305,20 @@ public sealed class MarketplaceRepository(
             // Condition is free text in the real data ("Pre-Owned", "Refurbished in excellent
             // condition", "Brand New Merrell", ...) — a substring match tolerates that mess far
             // better than requiring an exact value.
-            where.Add("Condition LIKE @condition");
-            command.Parameters.AddWithValue("@condition", $"%{filters.Condition}%");
+            //
+            // Callers also pass eBay's condition GROUP ("USED", "NEW", "REFURBISHED",
+            // "FOR_PARTS", or an enum such as USED_GOOD). Those words are not what the rows
+            // say: 1.48M of 3M are "Pre-Owned" and `LIKE '%USED%'` matched 8, so every
+            // condition-filtered lookup came back empty. A group is matched by the wordings
+            // eBay actually prints for it.
+            var patterns = ConditionPatterns(filters.Condition);
+            var clauses = new List<string>();
+            for (var i = 0; i < patterns.Length; i++)
+            {
+                clauses.Add($"Condition LIKE @condition{i}");
+                command.Parameters.AddWithValue($"@condition{i}", $"%{patterns[i]}%");
+            }
+            where.Add($"({string.Join(" OR ", clauses)})");
         }
 
         command.Parameters.AddWithValue("@sqlLimit", SqlCandidateLimit);
@@ -366,6 +378,22 @@ public sealed class MarketplaceRepository(
                 RawJson:   reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
         return rows;
+    }
+
+    /// <summary>
+    /// The stored wordings that mean a condition. An eBay condition group or enum maps to
+    /// the phrases eBay prints on sold listings; anything else is used as a plain substring.
+    /// </summary>
+    public static string[] ConditionPatterns(string condition)
+    {
+        var value = condition.Trim().ToUpperInvariant().Replace('_', ' ').Replace('-', ' ');
+        if (value.Contains("PARTS")) return ["parts only", "for parts", "not working"];
+        if (value.Contains("REFURB") || value.Contains("REMANUFACTURED") || value.Contains("RENEWED"))
+            return ["refurbished", "remanufactured", "renewed"];
+        if (value.StartsWith("USED") || value.StartsWith("PRE OWNED")) return ["pre-owned", "used"];
+        if (value.StartsWith("NEW") || value == "BRAND NEW" || value.StartsWith("OPEN BOX"))
+            return ["brand new", "new (other)", "open box", "new with", "new without"];
+        return [condition.Trim()];
     }
 
     // Price/Shipping are declared REAL but SQLite is dynamically typed — a stray integer or
