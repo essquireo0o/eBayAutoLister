@@ -30,6 +30,8 @@ public class PhotoDraftTests
         Assert.Equal("Blue vase with floral rim", draft.Title);
         Assert.Equal("Pottery & Glass", draft.Category);
         Assert.Contains("floral pattern", draft.Description);
+        Assert.Contains("Item Details</h2>", draft.Description);
+        Assert.Contains(">Chip on rim.</td>", draft.Description);
         Assert.Equal("Chip on rim.", draft.ConditionDescription);
         Assert.Equal("Blue", draft.ItemSpecifics["Color"]);
         Assert.Equal("", draft.Brand);
@@ -39,6 +41,30 @@ public class PhotoDraftTests
         Assert.Equal(0m, draft.WeightLbs);
         Assert.Equal(1, draft.Quantity);
         Assert.Empty(draft.ImageUrls);
+    }
+
+    [Fact]
+    public void APhoneDraftGoesToEbayAsTheStyledLayoutNotOneBareParagraph()
+    {
+        var found = new ListingData
+        {
+            Title = "Canaan AvalonMiner 1246 85T <sealed>", Brand = "Canaan", Mpn = "A1246",
+            ConditionDescription = "Factory sealed box.",
+            ItemSpecifics = new() { ["Model"] = "AvalonMiner 1246", ["Brand"] = "Canaan", ["Hash Rate"] = "85 TH/s" },
+        };
+        var html = ClaudeService.PhotoDraftHtml(found, "Canaan AvalonMiner 1246 in its box.\n\nLabel reads A1246 & 85T.\n\n- Shrink wrapped\n- Corner protectors");
+
+        Assert.StartsWith("<div style=", html);
+        Assert.Contains(ClaudeService.TitleStart + "Canaan AvalonMiner 1246 85T &lt;sealed&gt;" + ClaudeService.TitleEnd, html);
+        Assert.Contains("A1246 &amp; 85T.</p>", html);
+        Assert.Contains("<li style=\"margin-bottom:9px\">Shrink wrapped</li>", html);
+        Assert.Contains("Item Details</h2>", html);
+        Assert.Contains(">Hash Rate</td>", html);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(html, ">Brand</td>").Count);
+        Assert.Contains("Factory sealed box.", html);
+        Assert.DoesNotContain("<script", html);
+        Assert.True(html.Length < 9000);
+        Assert.Equal("", ClaudeService.PhotoDraftHtml(new ListingData(), ""));
     }
 
     [Fact]
