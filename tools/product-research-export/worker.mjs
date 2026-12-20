@@ -28,6 +28,10 @@ function nextChainDelay() {
   return rand(2_500, 11_000); // ordinary irregular gap, 2.5-11s
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Owner order 2026-12-20: "turn it off for now". Hard stop for the automatic sweep, whatever the
+// popup checkbox says. Manual searches from the popup still work. Set to false to turn it back on.
+const SWEEP_OFF = true;
+const SWEEP_OFF_DETAIL = 'Automatic research is turned off.';
 // Quiet hours (owner's rule): the automatic sweep pauses from 9pm to 10am Eastern.
 // Computed in America/New_York so it holds whatever time zone the machine is set to.
 const QUIET_START_ET = 21; // 9pm ET
@@ -275,6 +279,12 @@ async function runManual(task, { keyword, format }) {
 
 async function checkIdle() {
   if (running) return;
+  if (SWEEP_OFF) {
+    const stored = await chrome.storage.local.get(IDLE_RESULTS);
+    const state = stored[IDLE_RESULTS] ?? {};
+    if (state.detail !== SWEEP_OFF_DETAIL) await saveIdle({ ...state, detail: SWEEP_OFF_DETAIL });
+    return;
+  }
   // Hold the automatic sweep during quiet hours; the 30s alarm resumes it after 10am ET.
   if (inQuietHours()) {
     const stored = await chrome.storage.local.get(IDLE_RESULTS);
