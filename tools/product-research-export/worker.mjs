@@ -9,10 +9,24 @@ import {
 } from './idle.mjs';
 
 let running = null;
-// How long to pause between consecutive miner models in the background sweep. The sweep
-// chains itself (see checkIdle) so the full PRIORITY_TERMS list is collected in one
-// pass rather than one model per 30s Chrome alarm.
-const CHAIN_DELAY_MS = 1_200;
+// Human-like pacing between consecutive searches so eBay's research tool never sees a
+// fixed, robotic cadence (which is what trips bot checks / CAPTCHAs). Each capture already
+// takes ~10-20s of real page work; on top of that we add an IRREGULAR gap, and every
+// ~20-33 searches a longer "stepped away" break. nextAllowedAt (stored in idle state) makes
+// the 30s Chrome alarm respect the gap instead of jumping it. The sweep still chains itself
+// through the whole PRIORITY_TERMS list in one pass, just at a varied, unhurried rhythm.
+const rand = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+let sinceBreak = 0;
+let breakEvery = rand(20, 33);
+function nextChainDelay() {
+  sinceBreak += 1;
+  if (sinceBreak >= breakEvery) {
+    sinceBreak = 0;
+    breakEvery = rand(20, 33);
+    return rand(45_000, 150_000); // occasional longer pause, 45s-2.5min
+  }
+  return rand(2_500, 11_000); // ordinary irregular gap, 2.5-11s
+}
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const saveJob = job => chrome.storage.session.set({ [JOB_KEY]: job });
 const saveIdle = idle => chrome.storage.local.set({ [IDLE_RESULTS]: idle });
@@ -303,6 +317,12 @@ async function checkIdle() {
     if (task.windowId) await chrome.windows.remove(task.windowId).catch(() => {});
     else if (task.tabId) await chrome.tabs.remove(task.tabId).catch(() => {});
     running = null;
-    if (chain && !task.cancelled) setTimeout(() => { void checkIdle(); }, CHAIN_DELAY_MS);
+    if (chain && !task.cancelled) {
+      const delay = nextChainDelay();
+      // Persist when the next search may start, so an intervening 30s alarm honours the gap.
+      const stored = await chrome.storage.local.get(IDLE_RESULTS);
+      await saveIdle({ ...(stored[IDLE_RESULTS] || {}), nextAllowedAt: Date.now() + delay });
+      setTimeout(() => { void checkIdle(); }, delay);
+    }
   }
 }

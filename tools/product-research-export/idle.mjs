@@ -48,6 +48,8 @@ export function minerPriorityIndex(state, now = Date.now()) {
 export function nextIdleSearch(settings, state = {}, now = Date.now()) {
   if (!settings.enabled || state.requiresSignIn) return null;
   if (Number.isFinite(state.attemptedAt) && now - state.attemptedAt < SEARCH_INTERVAL_MS) return null;
+  // Honour the human-like randomized gap set after the previous search (anti-bot pacing).
+  if (Number.isFinite(state.nextAllowedAt) && now < state.nextAllowedAt) return null;
   const priority = PRIORITY_TERMS[minerPriorityIndex(state)];
   if (priority) return priority;
   if (state.scans?.length) {
