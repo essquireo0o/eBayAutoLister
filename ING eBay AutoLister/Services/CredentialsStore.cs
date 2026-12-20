@@ -94,6 +94,12 @@ public class Credentials
     // did before them.
     public string OpenWebNinjaApiKey { get; set; } = "";
 
+    // CompsAPI (api.compsapi.com) — the preferred live sold-comps source since 2026-12-20; see
+    // CompsApiClient. The owner's key, shared with the bulk collector: configuration only, never
+    // the repository; on a server it arrives as Credentials__CompsApiKey. Blank means live lookups
+    // use OpenWebNinja as before.
+    public string CompsApiKey { get; set; } = "";
+
     // On-demand comps scraping (see OnDemandCompsScraper). DEAD as of 2026-08-14: the scraper was
     // replaced by the API above and nothing reads these two any more. Left in place so removing the
     // scraper is one reviewed change rather than a surprise inside this one. The scraper is the collector's own
@@ -167,6 +173,7 @@ public class CredentialsPatch
     public string? MarketCompsApiUrl { get; set; }
     public string? MarketCompsApiKey { get; set; }
     public string? OpenWebNinjaApiKey { get; set; }
+    public string? CompsApiKey { get; set; }
     public string? CompsScraperDir { get; set; }
     public string? CompsScraperPython { get; set; }
 }
@@ -231,6 +238,7 @@ public class CredentialsStore
         SetSecret(patch.MarketCompsApiUrl,    v => data.MarketCompsApiUrl    = v);
         SetSecret(patch.MarketCompsApiKey,    v => data.MarketCompsApiKey    = v);
         SetSecret(patch.OpenWebNinjaApiKey,   v => data.OpenWebNinjaApiKey   = v);
+        SetSecret(patch.CompsApiKey,          v => data.CompsApiKey          = v);
         SetSecret(patch.CompsScraperDir,      v => data.CompsScraperDir      = v);
         SetSecret(patch.CompsScraperPython,   v => data.CompsScraperPython   = v);
 

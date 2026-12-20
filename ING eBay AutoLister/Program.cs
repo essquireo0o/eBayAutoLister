@@ -424,6 +424,8 @@ builder.Services.AddSingleton<HostedMarketplaceRepository>();
 // OnDemandCompsScraper and BitData/scrape_one_keyword.py are still in the tree and are now DEAD —
 // nothing constructs or calls them. Removing them is a separate reviewed change.
 builder.Services.AddSingleton<OpenWebNinjaClient>();
+// CompsAPI — the preferred live sold source when its key is set (2026-12-20). See CompsApiClient.
+builder.Services.AddSingleton<CompsApiClient>();
 builder.Services.AddSingleton<LiveCompsStore>();
 // Every AI resale estimate the app has made, so the same product is never paid for twice.
 builder.Services.AddSingleton<AiEstimateStore>();
@@ -3613,7 +3615,7 @@ app.MapPost("/api/snap", async (
     ProductNormalizer normalizer, IMarketplaceRepository marketplace, ComparableMatcher matcher,
     MarketPriceEstimator priceEstimator, SellThroughCalculator sellThroughCalc, ProfitCalculator profitCalc,
     OpportunityScoringService opportunityScorer, ConfidenceScoringService confidenceScorer,
-    CredentialsStore store, LicenseService license, ActionLog log, CancellationToken ct) =>
+    LiveCompsLookup live, CredentialsStore store, LicenseService license, ActionLog log, CancellationToken ct) =>
 {
     if (TrialGuard(store, license) is { } blocked) return blocked;
 
@@ -3747,6 +3749,32 @@ app.MapPost("/api/snap", async (
         listing, req.CategoryId is { Length: > 0 } ? ResaleCategoryCatalog.Resolve(req.CategoryId) : null);
     listing.CategoryId = category.Id;
     listing.CategoryLabel = category.Label;
+
+    // ── Live sold prices, first ──────────────────────────────────────────────
+    // Until 2026-12-20 a snap was priced only from sold listings already in the comps database,
+    // so an item nobody had looked up before was priced from whatever happened to be stored —
+    // often nothing. Now this exact item's recent eBay sales are fetched while the seller waits
+    // (CompsAPI when its key is set) and filed into that same database, and the pricing below
+    // reads them back through the identical path the boards use. Owner: "SnapWorth uses compsapi
+    // to help get the price for sold comps — live searches".
+    //
+    // It can only add evidence, never fail the snap: a refusal (already fetched today, allowance
+    // spent, source down) returns at once, and a slow answer is abandoned after LiveCompsLookup.SnapWait and
+    // priced from stored comps — the lookup itself carries on and files its rows for next time.
+    // Vehicles are skipped: they are not priced from eBay sold comps at all.
+    if (!category.IsVehicle && live.IsAvailable && live.ShouldAttempt)
+    {
+        try
+        {
+            using var liveWait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            liveWait.CancelAfter(LiveCompsLookup.SnapWait);
+            await live.FetchAsync(title, liveWait.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            log.Add("Info", "Snap priced before the live sold lookup answered", $"\"{title}\"");
+        }
+    }
 
     ResalePricing? resale;
     try

@@ -65,6 +65,9 @@ public sealed class ServerCredentials
     /// </summary>
     public string OpenWebNinjaApiKey  { get; init; } = "";
 
+    /// <summary>The CompsAPI key — shared and never a user's, for the same reason as the one above.</summary>
+    public string CompsApiKey          { get; init; } = "";
+
     public string CompsScraperDir      { get; init; } = "";
     public string CompsScraperPython   { get; init; } = "";
     public string LicenseKey           { get; init; } = "";
@@ -110,6 +113,7 @@ public sealed class ServerCredentials
         MarketCompsApiUrl    = Read(configuration, "MarketCompsApiUrl"),
         MarketCompsApiKey    = Read(configuration, "MarketCompsApiKey"),
         OpenWebNinjaApiKey   = Read(configuration, "OpenWebNinjaApiKey", "OPENWEBNINJA_API_KEY"),
+        CompsApiKey          = Read(configuration, "CompsApiKey", "COMPSAPI_KEY"),
         CompsScraperDir      = Read(configuration, "CompsScraperDir"),
         CompsScraperPython   = Read(configuration, "CompsScraperPython"),
         LicenseKey           = Read(configuration, "LicenseKey"),
@@ -127,6 +131,7 @@ public sealed class ServerCredentials
         record.MarketCompsApiUrl    = MarketCompsApiUrl;
         record.MarketCompsApiKey    = MarketCompsApiKey;
         record.OpenWebNinjaApiKey   = OpenWebNinjaApiKey;
+        record.CompsApiKey          = CompsApiKey;
         record.CompsScraperDir      = CompsScraperDir;
         record.CompsScraperPython   = CompsScraperPython;
         record.LicenseKey           = LicenseKey;
@@ -170,6 +175,7 @@ public sealed class ServerCredentials
         copy.MarketCompsApiUrl    = "";
         copy.MarketCompsApiKey    = "";
         copy.OpenWebNinjaApiKey   = "";
+        copy.CompsApiKey          = "";
         copy.CompsScraperDir      = "";
         copy.CompsScraperPython   = "";
         copy.LicenseKey           = "";

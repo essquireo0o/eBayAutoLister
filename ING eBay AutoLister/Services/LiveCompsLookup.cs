@@ -37,13 +37,36 @@ namespace ING_eBay_AutoLister.Services;
 /// </para>
 /// </remarks>
 public sealed class LiveCompsLookup(
-    OpenWebNinjaClient api, LiveCompsStore store, LiveCompsBudget budget, ActionLog log)
+    OpenWebNinjaClient api, LiveCompsStore store, LiveCompsBudget budget, ActionLog log,
+    CompsApiClient? compsApi = null)
 {
+    // ── Which source answers ─────────────────────────────────────────────────────────────────
+    // CompsAPI when its key is configured (owner, 2026-12-20: "live searches using the new server
+    // I have"), OpenWebNinja otherwise. Decided per call rather than at start-up, so adding or
+    // removing a key takes effect without a restart, and a deployment with neither key behaves
+    // exactly as it did before either source existed. Everything else in this class — the cache,
+    // the allowance, the breaker, the run protocol — is the same whichever one answers.
+    private bool UseCompsApi => compsApi is { IsConfigured: true };
+
+    private bool SourceConfigured => UseCompsApi || api.IsConfigured;
+
+    /// <summary>The name of the source a call would go to right now, for the log.</summary>
+    public string SourceName => UseCompsApi ? "CompsAPI" : "OpenWebNinja";
+
+    private Task<LiveCompsFetch> SearchSoldAsync(string query, CancellationToken ct) =>
+        UseCompsApi ? compsApi!.SearchSoldAsync(query, 1, ct) : api.SearchSoldAsync(query, 1, ct);
+
     /// <summary>
     /// How long one lookup may run before it is abandoned. The API answers in two or three seconds;
     /// the old three-minute budget was the cost of driving a browser and is gone with it.
     /// </summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long a snap waits for a live lookup before pricing from stored comps. The source
+    /// answers in a second or two; the phone gives up on a typed lookup at fifteen.
+    /// </summary>
+    public static readonly TimeSpan SnapWait = TimeSpan.FromSeconds(8);
 
     private readonly ConcurrentDictionary<string, LiveCompsRun> _runs = new();
     private readonly object _gate = new();
@@ -54,7 +77,7 @@ public sealed class LiveCompsLookup(
     /// True on a server as well as on a desktop — which was never true of the scraper — provided a
     /// key is configured and the kill switch is on.
     /// </remarks>
-    public bool IsAvailable => budget.Enabled && api.IsConfigured;
+    public bool IsAvailable => budget.Enabled && SourceConfigured;
 
     // ── Is it actually answering? ────────────────────────────────────────────────────────────
     //
@@ -156,7 +179,7 @@ public sealed class LiveCompsLookup(
             return Finished("unavailable",
                 "Live sold-price lookups are switched off here, so this is priced from stored comps.");
 
-        if (!api.IsConfigured)
+        if (!SourceConfigured)
             return Finished("unavailable",
                 "Live sold-price lookups aren't set up on this deployment, so this is priced from stored comps.");
 
@@ -244,7 +267,7 @@ public sealed class LiveCompsLookup(
             run.Stage   = "Asking eBay for recent sold prices";
             run.Percent = 15;
 
-            var fetch = await api.SearchSoldAsync(run.Query, page: 1, kill.Token);
+            var fetch = await SearchSoldAsync(run.Query, kill.Token);
             status = fetch.Status;
 
             if (!fetch.Ok)
@@ -303,7 +326,7 @@ public sealed class LiveCompsLookup(
             log.Add(run.Outcome == "ok" ? "Info" : "Warning",
                 $"Live comps lookup {run.Outcome}",
                 $"\"{run.Query}\" — {run.RowsFound} row(s) found, {run.RowsNew} new to the database. "
-                + "One API call spent.");
+                + $"Source: {SourceName}.");
         }
     }
 

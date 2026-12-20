@@ -472,6 +472,10 @@ public sealed class MarketplaceRepository(
             // Rows fetched live since 2026-08-14 come from the OpenWebNinja API, which carries the
             // same two facts as flat fields rather than inside a seller object. Read here rather
             // than reshaped on the way in, so what is stored stays the untouched API item.
+            // Rows from CompsAPI (2026-12-20) say how the item sold as "format".
+            if (root.TryGetProperty("format", out var soldFormat) && soldFormat.ValueKind == JsonValueKind.String)
+                result.IsFixedPrice = string.Equals(soldFormat.GetString(), "FIXED_PRICE", StringComparison.OrdinalIgnoreCase);
+
             if (Int(root, "seller_feedback_count") is { } count) result.SellerFeedbackCount = count;
             if (Num(root, "seller_feedback_percentage") is { } percent) result.SellerPositiveFeedbackPercent = percent;
         }
