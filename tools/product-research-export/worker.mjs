@@ -28,6 +28,19 @@ function nextChainDelay() {
   return rand(2_500, 11_000); // ordinary irregular gap, 2.5-11s
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Quiet hours (owner's rule): the automatic sweep pauses from 9pm to 10am Eastern.
+// Computed in America/New_York so it holds whatever time zone the machine is set to.
+const QUIET_START_ET = 21; // 9pm ET
+const QUIET_END_ET = 10;   // 10am ET
+function etHour() {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }).formatToParts(new Date());
+  const h = Number(parts.find(p => p.type === 'hour')?.value);
+  return Number.isFinite(h) ? (h === 24 ? 0 : h) : new Date().getHours();
+}
+function inQuietHours() {
+  const h = etHour();
+  return h >= QUIET_START_ET || h < QUIET_END_ET;
+}
 const saveJob = job => chrome.storage.session.set({ [JOB_KEY]: job });
 const saveIdle = idle => chrome.storage.local.set({ [IDLE_RESULTS]: idle });
 
@@ -262,6 +275,15 @@ async function runManual(task, { keyword, format }) {
 
 async function checkIdle() {
   if (running) return;
+  // Hold the automatic sweep during quiet hours; the 30s alarm resumes it after 10am ET.
+  if (inQuietHours()) {
+    const stored = await chrome.storage.local.get(IDLE_RESULTS);
+    const state = stored[IDLE_RESULTS] ?? {};
+    if (state.detail !== 'Paused 9pm–10am ET. Resuming automatically this morning.') {
+      await saveIdle({ ...state, detail: 'Paused 9pm–10am ET. Resuming automatically this morning.' });
+    }
+    return;
+  }
   const task = { kind: 'idle', cancelled: false };
   running = task;
   let state;
