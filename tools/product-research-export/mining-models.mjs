@@ -223,3 +223,43 @@ export const MINER_PRIORITY_TERMS = [
   'bitaxe supra 401',
   'nerdminer v2',
 ];
+
+// After the miner sweep finishes, the same chained background pass continues into these:
+// high-velocity eBay categories so the research also surfaces best-selling general items.
+// Each term is one eBay "Sold" research query. Edit freely - trim or add rows; order is the
+// sweep order. These are broad on purpose: the extension ranks the high-demand listings it
+// finds inside each search (see rankIdleItems), so a broad term surfaces that category's best sellers.
+export const BESTSELLER_TERMS = [
+  // Trading cards & collectibles (among eBay's highest-velocity categories)
+  'pokemon card lot', 'pokemon booster box', 'sports card lot', 'graded card psa',
+  'magic the gathering lot', 'funko pop', 'lego set retired', 'hot wheels lot',
+  // Consumer electronics
+  'iphone 15 pro', 'iphone 14', 'samsung galaxy s24', 'apple watch', 'ipad pro',
+  'macbook pro', 'macbook air', 'dell laptop', 'lenovo thinkpad', 'gaming laptop',
+  'airpods pro', 'nintendo switch', 'playstation 5', 'xbox series x', 'gpu rtx 4090',
+  'gpu rtx 3080', 'dji drone', 'gopro hero', 'kindle paperwhite', 'ring doorbell',
+  // Power tools & equipment
+  'milwaukee m18', 'dewalt 20v', 'makita 18v', 'ryobi one+', 'snap on',
+  'generator inverter', 'pressure washer', 'air compressor', 'welder tig',
+  // Watches & jewelry
+  'seiko watch', 'citizen watch', 'rolex', 'omega watch', 'gold ring 14k',
+  'sterling silver lot', 'diamond ring',
+  // Auto parts
+  'car ecu', 'turbocharger', 'catalytic converter', 'oem wheels rims',
+  // Camera & photo
+  'canon dslr', 'nikon dslr', 'sony mirrorless', 'camera lens',
+  // Musical instruments
+  'electric guitar', 'guitar pedal', 'synthesizer',
+  // Home & kitchen high-value
+  'kitchenaid mixer', 'dyson vacuum', 'espresso machine', 'robot vacuum',
+  // Apparel / sneakers
+  'jordan sneakers', 'nike dunk', 'designer handbag', 'carhartt jacket',
+  // Networking / IT gear (adjacent to ING's hardware buyers)
+  'cisco switch', 'ubiquiti unifi', 'poe switch', 'nas synology',
+  'server rack', 'solar panel', 'lifepo4 battery',
+];
+
+// The full chained background sweep: miners first (priced for the ING pages), then the
+// best-selling general catalog. The scheduler walks this whole list in one daily pass.
+export const PRIORITY_TERMS = [...MINER_PRIORITY_TERMS, ...BESTSELLER_TERMS];
+export const MINER_COUNT = MINER_PRIORITY_TERMS.length;

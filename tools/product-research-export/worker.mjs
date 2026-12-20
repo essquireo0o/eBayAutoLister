@@ -1,6 +1,6 @@
 import { queueResearchPage, syncResearch } from './sync.mjs';
 import { captureProductResearch } from './capture.mjs';
-import { MINER_PRIORITY_TERMS } from './mining-models.mjs';
+import { PRIORITY_TERMS, MINER_COUNT } from './mining-models.mjs';
 import { addPage, fileName, toCsv, toJson } from './export.mjs';
 import { JOB_KEY, JOB_TIMEOUT_MS, MAX_CAPTURE_PAGES, MAX_CAPTURE_ROWS, RESEARCH_URL, readRequest, sameKeyword, submitProductResearch } from './research.mjs';
 import {
@@ -10,7 +10,7 @@ import {
 
 let running = null;
 // How long to pause between consecutive miner models in the background sweep. The sweep
-// chains itself (see checkIdle) so the full MINER_PRIORITY_TERMS list is collected in one
+// chains itself (see checkIdle) so the full PRIORITY_TERMS list is collected in one
 // pass rather than one model per 30s Chrome alarm.
 const CHAIN_DELAY_MS = 1_200;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -199,7 +199,7 @@ async function soldCapture(task, keyword, deadline, progress = async () => {}, m
 // Records the miner catalog position, and when a pass over it finished.
 function minerProgress(state, nextIndex) {
   if (nextIndex === undefined) return { minerPriorityIndex: state.minerPriorityIndex };
-  return nextIndex >= MINER_PRIORITY_TERMS.length
+  return nextIndex >= PRIORITY_TERMS.length
     ? { minerPriorityIndex: nextIndex, minerPassDoneAt: Date.now() }
     : { minerPriorityIndex: nextIndex };
 }
@@ -263,16 +263,19 @@ async function checkIdle() {
     term = nextIdleSearch(settings, state);
     if (!term) return;
     const minerIndex = minerPriorityIndex(state);
-    const checkingMiner = minerIndex < MINER_PRIORITY_TERMS.length;
-    if (checkingMiner) nextMinerIndex = minerIndex + 1;
-    const detail = checkingMiner
-      ? 'Checking miner ' + nextMinerIndex + ' of ' + MINER_PRIORITY_TERMS.length + ' · ' + term
-      : 'Checking sold listings for ' + term + '…';
+    const inPriority = minerIndex < PRIORITY_TERMS.length;
+    if (inPriority) nextMinerIndex = minerIndex + 1;
+    const detail = !inPriority
+      ? 'Checking sold listings for ' + term + '…'
+      : minerIndex < MINER_COUNT
+        ? 'Checking miner ' + (minerIndex + 1) + ' of ' + MINER_COUNT + ' · ' + term
+        : 'Checking best-seller keyword ' + (minerIndex - MINER_COUNT + 1) + ' of ' +
+          (PRIORITY_TERMS.length - MINER_COUNT) + ' · ' + term;
     state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail };
     await saveIdle(state);
-    // One page per model: eBay sorts by units sold, so page 1 is the strongest price signal.
-    // Chain straight to the next miner so the whole list is swept in a single pass.
-    chain = checkingMiner && nextMinerIndex < MINER_PRIORITY_TERMS.length;
+    // One page per term: eBay sorts by units sold, so page 1 is the strongest price signal.
+    // Chain straight to the next term so the whole priority list is swept in a single pass.
+    chain = inPriority && nextMinerIndex < PRIORITY_TERMS.length;
     const page = await soldCapture(task, term, Date.now() + JOB_TIMEOUT_MS, async () => {}, 1);
     stopIfCancelled(task);
     if (page) { await queueResearchPage(page); await syncResearch(); }
@@ -290,7 +293,7 @@ async function checkIdle() {
       const wasCancelled = error instanceof ResearchCancelled;
       const requiresSignIn = error instanceof ResearchAccessError;
       const advance = !wasCancelled && !requiresSignIn && nextMinerIndex !== undefined;
-      chain = advance && nextMinerIndex < MINER_PRIORITY_TERMS.length;
+      chain = advance && nextMinerIndex < PRIORITY_TERMS.length;
       await saveIdle({ ...state, ...minerProgress(state, advance ? nextMinerIndex : undefined),
         requiresSignIn, detail: wasCancelled
         ? 'Background research paused.'

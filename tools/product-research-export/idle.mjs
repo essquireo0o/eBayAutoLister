@@ -1,5 +1,5 @@
 import { csvRows } from './export.mjs';
-import { MINER_PRIORITY_TERMS } from './mining-models.mjs';
+import { PRIORITY_TERMS } from './mining-models.mjs';
 
 export const IDLE_SETTINGS = 'idle-research-settings';
 export const IDLE_RESULTS = 'idle-research-state';
@@ -40,15 +40,15 @@ export const MINER_PASS_INTERVAL_MS = DAY;
 export function minerPriorityIndex(state, now = Date.now()) {
   const index = state.minerPriorityIndex;
   if (!Number.isInteger(index) || index < 0) return 0;
-  if (index < MINER_PRIORITY_TERMS.length) return index;
+  if (index < PRIORITY_TERMS.length) return index;
   const finished = Number.isFinite(state.minerPassDoneAt) ? state.minerPassDoneAt : 0;
-  return now - finished >= MINER_PASS_INTERVAL_MS ? 0 : MINER_PRIORITY_TERMS.length;
+  return now - finished >= MINER_PASS_INTERVAL_MS ? 0 : PRIORITY_TERMS.length;
 }
 
 export function nextIdleSearch(settings, state = {}, now = Date.now()) {
   if (!settings.enabled || state.requiresSignIn) return null;
   if (Number.isFinite(state.attemptedAt) && now - state.attemptedAt < SEARCH_INTERVAL_MS) return null;
-  const priority = MINER_PRIORITY_TERMS[minerPriorityIndex(state)];
+  const priority = PRIORITY_TERMS[minerPriorityIndex(state)];
   if (priority) return priority;
   if (state.scans?.length) {
     const checked = new Set(state.scans.map(scan => key(scan.term)));
