@@ -1,0 +1,29 @@
+[Unit]
+Description=ING broad sold-price collection (80 percent quota ceiling)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ing-compsapi
+LoadCredentialEncrypted=compsapi-key:/etc/credstore.encrypted/ing-compsapi-collector.cred
+ExecStart=/usr/bin/python3 -u /opt/ing-compsapi/collector.py --workers 3 --quota-fraction 0.8 --max-rpm 96 --target 75000000 --reserve-gib 12
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=180
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUQuota=50%
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/ing-marketplace /srv/ing-compsapi
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
