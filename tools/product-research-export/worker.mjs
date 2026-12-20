@@ -9,6 +9,10 @@ import {
 } from './idle.mjs';
 
 let running = null;
+// How long to pause between consecutive miner models in the background sweep. The sweep
+// chains itself (see checkIdle) so the full MINER_PRIORITY_TERMS list is collected in one
+// pass rather than one model per 30s Chrome alarm.
+const CHAIN_DELAY_MS = 1_200;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const saveJob = job => chrome.storage.session.set({ [JOB_KEY]: job });
 const saveIdle = idle => chrome.storage.local.set({ [IDLE_RESULTS]: idle });
@@ -135,7 +139,7 @@ async function soldPage(task, keyword, deadline, progress = async () => {}) {
     : 'The Product Research search form did not become ready.');
 }
 
-async function soldCapture(task, keyword, deadline, progress = async () => {}) {
+async function soldCapture(task, keyword, deadline, progress = async () => {}, maxPages = MAX_CAPTURE_PAGES) {
   let page = await soldPage(task, keyword, deadline, progress);
   if (!page) return null;
 
@@ -145,13 +149,13 @@ async function soldCapture(task, keyword, deadline, progress = async () => {}) {
   const signature = value => JSON.stringify(value.rows.map(rowKey));
   let pages = 0;
 
-  while (pages < MAX_CAPTURE_PAGES) {
+  while (pages < maxPages) {
     for (const row of page.rows) {
       if (!rows.has(rowKey(row))) rows.set(rowKey(row), row);
       if (rows.size >= MAX_CAPTURE_ROWS) break;
     }
     pages++;
-    if (rows.size >= MAX_CAPTURE_ROWS || pages === MAX_CAPTURE_PAGES || Date.now() >= deadline) break;
+    if (rows.size >= MAX_CAPTURE_ROWS || pages === maxPages || Date.now() >= deadline) break;
     stopIfCancelled(task);
     const previousSignature = signature(page);
     const previousNumber = Number.parseInt(page.pageNumber, 10);
@@ -249,6 +253,7 @@ async function checkIdle() {
   let state;
   let term;
   let nextMinerIndex;
+  let chain = false;
   try {
     await syncResearch();
     const stored = await chrome.storage.local.get([IDLE_SETTINGS, IDLE_RESULTS]);
@@ -265,7 +270,10 @@ async function checkIdle() {
       : 'Checking sold listings for ' + term + '…';
     state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail };
     await saveIdle(state);
-    const page = await soldCapture(task, term, Date.now() + JOB_TIMEOUT_MS);
+    // One page per model: eBay sorts by units sold, so page 1 is the strongest price signal.
+    // Chain straight to the next miner so the whole list is swept in a single pass.
+    chain = checkingMiner && nextMinerIndex < MINER_PRIORITY_TERMS.length;
+    const page = await soldCapture(task, term, Date.now() + JOB_TIMEOUT_MS, async () => {}, 1);
     stopIfCancelled(task);
     if (page) { await queueResearchPage(page); await syncResearch(); }
     const scan = toIdleScan(term, page);
@@ -282,6 +290,7 @@ async function checkIdle() {
       const wasCancelled = error instanceof ResearchCancelled;
       const requiresSignIn = error instanceof ResearchAccessError;
       const advance = !wasCancelled && !requiresSignIn && nextMinerIndex !== undefined;
+      chain = advance && nextMinerIndex < MINER_PRIORITY_TERMS.length;
       await saveIdle({ ...state, ...minerProgress(state, advance ? nextMinerIndex : undefined),
         requiresSignIn, detail: wasCancelled
         ? 'Background research paused.'
@@ -291,5 +300,6 @@ async function checkIdle() {
     if (task.windowId) await chrome.windows.remove(task.windowId).catch(() => {});
     else if (task.tabId) await chrome.tabs.remove(task.tabId).catch(() => {});
     running = null;
+    if (chain && !task.cancelled) setTimeout(() => { void checkIdle(); }, CHAIN_DELAY_MS);
   }
 }

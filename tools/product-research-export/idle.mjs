@@ -5,7 +5,10 @@ export const IDLE_SETTINGS = 'idle-research-settings';
 export const IDLE_RESULTS = 'idle-research-state';
 export const IDLE_ALARM = 'idle-product-research';
 export const IDLE_SECONDS = 300;
-export const SEARCH_INTERVAL_MS = 25_000;
+// Minimum gap before a new idle search may start. Kept low so the miner sweep can
+// chain model-to-model (see CHAIN_DELAY_MS in worker.mjs) instead of waiting for the
+// 30s Chrome alarm floor. The real pace is one model per (capture time + chain delay).
+export const SEARCH_INTERVAL_MS = 1_000;
 const DAY = 24 * 60 * 60 * 1000;
 export const ANTIQUE_TERMS = ['antique sterling silver flatware', 'antique pocket watch', 'antique transferware', 'antique brass candlesticks', 'vintage cast iron skillet', 'vintage fountain pen'];
 export const DEFAULT_TERMS = [...ANTIQUE_TERMS, 'Panasonic Toughbook', 'Antminer ASIC miner', 'Canaan AvalonMiner', 'Fluke multimeter', 'Milwaukee M18 Fuel', 'Nintendo Switch OLED'];
