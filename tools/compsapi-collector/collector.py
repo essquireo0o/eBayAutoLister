@@ -55,6 +55,7 @@ def initialize(master,state):
    create table if not exists meta(key text primary key,value text not null);
    create table if not exists metrics(key text primary key,value integer not null);
    create table if not exists pending_pages(job_id integer primary key,job_json text not null,payload_gzip blob not null);
+   create table if not exists category_turns(category text primary key,turn integer not null,dispatches integer not null default 0);
    ''')
   state.execute("update jobs set status='pending' where status='running'")
 def enqueue(c,category,query,condition,start,end,priority=0):
@@ -74,6 +75,24 @@ def seed(c,path):
   c.execute("insert into meta values('seeded_day',?) on conflict(key) do update set value=excluded.value",(today.isoformat(),))
  log('seeded',keywords=len(terms),categories=len(lists),jobs=len(terms)*len(CONDITIONS))
 def metric(c,key,value):c.execute('insert into metrics values(?,?) on conflict(key) do update set value=value+excluded.value',(key,value))
+
+def select_job(state,now):
+ """Alternate miner slots with least-recently-served non-mining categories."""
+ eligible="status='pending' and available_at<=? and id not in(select job_id from pending_pages)"
+ categories=[r[0] for r in state.execute('select distinct category from jobs where '+eligible,(now,))]
+ if not categories:return None
+ saved=state.execute("select value from meta where key='dispatch_turn'").fetchone();turn=int(saved[0]) if saved else 0
+ others=[category for category in categories if category!='mining']
+ if 'mining' in categories and (turn%2==0 or not others):category='mining'
+ else:
+  turns={r['category']:r['turn'] for r in state.execute('select category,turn from category_turns')}
+  category=min(others or categories,key=lambda name:(turns.get(name,0),name))
+ return state.execute('select * from jobs where '+eligible+' and category=? order by priority,id limit 1',(now,category)).fetchone()
+
+def record_dispatch(state,category):
+ saved=state.execute("select value from meta where key='dispatch_turn'").fetchone();turn=(int(saved[0]) if saved else 0)+1
+ state.execute("insert into meta values('dispatch_turn',?) on conflict(key) do update set value=excluded.value",(str(turn),))
+ state.execute('insert into category_turns values(?,?,1) on conflict(category) do update set turn=excluded.turn,dispatches=dispatches+1',(category,turn))
 
 class Gate:
  def __init__(self,rpm=90):self.rpm=rpm;self.lock=threading.Lock();self.next=0.
@@ -152,7 +171,7 @@ def run(args):
   return inserted
  def status(reason='running'):
   counts=dict(state.execute('select key,value from metrics'));jobs=dict(state.execute('select status,count(*) from jobs group by status'))
-  result={'updated':stamp(),'state':reason,'target':args.target,'database':str(args.database),'estimated_total':baseline+added,'rows_added_this_run':added,'workers':args.workers,'quota_fraction':args.quota_fraction,'budget':budget,'jobs':jobs,'metrics':counts,'disk_free_bytes':shutil.disk_usage(args.database.parent).free}
+  result={'updated':stamp(),'state':reason,'target':args.target,'database':str(args.database),'estimated_total':baseline+added,'rows_added_this_run':added,'workers':args.workers,'quota_fraction':args.quota_fraction,'budget':budget,'jobs':jobs,'metrics':counts,'category_dispatches':dict(state.execute('select category,dispatches from category_turns')),'scheduling':'50% mining; 50% rotating other available categories','disk_free_bytes':shutil.disk_usage(args.database.parent).free}
   tmp=args.state.parent/'status.json.new';tmp.write_text(json.dumps(result,indent=2));tmp.replace(args.state.parent/'status.json')
  with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
   while True:
@@ -217,7 +236,7 @@ def run(args):
     continue
    if now>next_status:status();next_status=now+10
    while len(futures)<args.workers and budget['used']+spent+len(futures)<budget['cap'] and (not args.max_requests or requests_this_run<args.max_requests):
-    job=state.execute("select * from jobs where status='pending' and available_at<=? and id not in(select job_id from pending_pages) order by priority,id limit 1",(time.time(),)).fetchone()
+    job=select_job(state,time.time())
     if job is None:break
     job=dict(job);today=dt.datetime.now(UTC).date();earliest=today-dt.timedelta(days=1094)
     if dt.date.fromisoformat(job['end'])<earliest:
@@ -226,7 +245,9 @@ def run(args):
     if job['page']>1 and time.time()-job['last_page_at']>3.5*3600:
      with state:state.execute('update jobs set page=1 where id=?',(job['id'],))
      job['page']=1
-    with state:state.execute("update jobs set status='running' where id=?",(job['id'],))
+    with state:
+     state.execute("update jobs set status='running' where id=?",(job['id'],))
+     record_dispatch(state,job['category'])
     params={'q':job['query'],'condition':job['condition'],'site':'US','size':240,'best_offer':1,'completed':1,'start':str(max(earliest,dt.date.fromisoformat(job['start']))),'end':job['end'],'page':job['page']}
     futures[pool.submit(fetch,'sold',params,key,gate)]=job;requests_this_run+=1
    if not futures:

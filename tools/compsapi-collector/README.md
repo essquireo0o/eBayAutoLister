@@ -31,3 +31,7 @@ The API credential is provided through **systemd encrypted credentials**; it is 
 No automated deletion or expiration of imported sold records/raw pages is configured. Permanent retention still depends on keeping server storage and backups; increasing the record target may require more disk. The collector reports a disk pause rather than filling the server. Existing database backups should include `Marketplace.db` and the collector state using a consistent SQLite backup/snapshot.
 
 Source/API contract: https://compsapi.com/docs
+
+## Miner-first category rotation
+Owner requested broad coverage with miners as the top priority. Eligible mining jobs receive alternating slots (50% when mining work is available). The other slots rotate by least-recently-served non-mining category. Unavailable mining jobs do not stall other categories. Pagination continues within each category on its later turns; existing pages are not reset. Rotation counters survive restarts and are exposed in status.json under category_dispatches. The 80% account quota ceiling and 96 HTTP requests/minute maximum still apply to all slots combined.
+

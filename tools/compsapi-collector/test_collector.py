@@ -63,5 +63,20 @@ class Tests(unittest.TestCase):
    self.assertEqual(endpoint,'usage');return 200,{'monthly_quota':300000,'monthly_used':240000,'rpm_limit':120,'plan':'business'},0
   with patch.object(c,'fetch',side_effect=fake):c.run(args)
   self.assertEqual(json.loads((p/'status.json').read_text())['state'],'twenty_percent_reserved')
+ def test_miners_first_and_every_other_category_rotates(self):
+  with self.state:
+   for category in ['antiques','coins','tools','mining']:
+    self.state.execute('insert into jobs(category,query,condition,start,end,priority) values(?,?,?,?,?,?)',(category,category,'used','2026-11-01','2026-11-30',-1 if category=='coins' else 0))
+  picked=[]
+  for _ in range(12):
+   row=c.select_job(self.state,time.time());picked.append(row['category'])
+   with self.state:c.record_dispatch(self.state,row['category'])
+  self.assertEqual(picked[::2],['mining']*6)
+  self.assertEqual(picked[1::2],['antiques','coins','tools']*2)
+ def test_unavailable_miners_do_not_stall_other_categories(self):
+  with self.state:
+   for cat in ['mining','coins']:
+    self.state.execute('insert into jobs(category,query,condition,start,end,available_at) values(?,?,?,?,?,?)',(cat,cat,'used','2026-11-01','2026-11-30',time.time()+1000 if cat=='mining' else 0))
+  self.assertEqual(c.select_job(self.state,time.time())['category'],'coins')
 
 if __name__=='__main__':unittest.main()
