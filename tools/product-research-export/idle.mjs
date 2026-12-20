@@ -33,10 +33,14 @@ export function idleSettings(value) {
   return { enabled: value?.enabled !== false, terms: clean.length ? clean : [...DEFAULT_TERMS] };
 }
 
-export const MINER_PASS_INTERVAL_MS = DAY;
+// The sweep never stops: after finishing a full pass (all miners, then best-sellers) it
+// restarts after only a short breather, so mining data for ingmining.com is always being
+// refreshed and is always swept FIRST. Kept non-zero so a pass that somehow finds no work
+// can't spin into a tight loop; the per-search randomized pacing is the anti-CAPTCHA control.
+export const MINER_PASS_INTERVAL_MS = 3 * 60 * 1000;
 
-// Position in the miner catalog. A finished pass starts again a day later, so the
-// price pages built from these searches never go stale.
+// Position in the priority catalog. A finished pass restarts a few minutes later, so the
+// price pages built from these searches are continuously kept fresh.
 export function minerPriorityIndex(state, now = Date.now()) {
   const index = state.minerPriorityIndex;
   if (!Number.isInteger(index) || index < 0) return 0;
