@@ -6,10 +6,10 @@ export const IDLE_RESULTS = 'idle-research-state';
 export const IDLE_ALARM = 'idle-product-research';
 export const IDLE_SECONDS = 300;
 export const SEARCH_INTERVAL_MS = 25_000;
+const DAY = 24 * 60 * 60 * 1000;
 export const ANTIQUE_TERMS = ['antique sterling silver flatware', 'antique pocket watch', 'antique transferware', 'antique brass candlesticks', 'vintage cast iron skillet', 'vintage fountain pen'];
 export const DEFAULT_TERMS = [...ANTIQUE_TERMS, 'Panasonic Toughbook', 'Antminer ASIC miner', 'Canaan AvalonMiner', 'Fluke multimeter', 'Milwaukee M18 Fuel', 'Nintendo Switch OLED'];
 
-const DAY = 24 * 60 * 60 * 1000;
 const WEEK = 7 * DAY;
 const DEMAND_WINDOW = 30 * DAY;
 const MIN_HIGH_DEMAND = 10;
@@ -30,9 +30,16 @@ export function idleSettings(value) {
   return { enabled: value?.enabled !== false, terms: clean.length ? clean : [...DEFAULT_TERMS] };
 }
 
-export function minerPriorityIndex(state) {
+export const MINER_PASS_INTERVAL_MS = DAY;
+
+// Position in the miner catalog. A finished pass starts again a day later, so the
+// price pages built from these searches never go stale.
+export function minerPriorityIndex(state, now = Date.now()) {
   const index = state.minerPriorityIndex;
-  return Number.isInteger(index) && index >= 0 ? Math.min(index, MINER_PRIORITY_TERMS.length) : 0;
+  if (!Number.isInteger(index) || index < 0) return 0;
+  if (index < MINER_PRIORITY_TERMS.length) return index;
+  const finished = Number.isFinite(state.minerPassDoneAt) ? state.minerPassDoneAt : 0;
+  return now - finished >= MINER_PASS_INTERVAL_MS ? 0 : MINER_PRIORITY_TERMS.length;
 }
 
 export function nextIdleSearch(settings, state = {}, now = Date.now()) {

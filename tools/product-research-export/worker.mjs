@@ -192,6 +192,14 @@ async function soldCapture(task, keyword, deadline, progress = async () => {}) {
   };
 }
 
+// Records the miner catalog position, and when a pass over it finished.
+function minerProgress(state, nextIndex) {
+  if (nextIndex === undefined) return { minerPriorityIndex: state.minerPriorityIndex };
+  return nextIndex >= MINER_PRIORITY_TERMS.length
+    ? { minerPriorityIndex: nextIndex, minerPassDoneAt: Date.now() }
+    : { minerPriorityIndex: nextIndex };
+}
+
 async function resumeIdleAfterManualSearch() {
   const state = (await chrome.storage.local.get(IDLE_RESULTS))[IDLE_RESULTS];
   if (state?.requiresSignIn) {
@@ -263,7 +271,7 @@ async function checkIdle() {
     const scan = toIdleScan(term, page);
     const scans = storeIdleScan(state.scans, scan, settings);
     const n = scan.items.length;
-    await saveIdle({ ...state, minerPriorityIndex: nextMinerIndex ?? state.minerPriorityIndex, scans, detail: n
+    await saveIdle({ ...state, ...minerProgress(state, nextMinerIndex), scans, detail: n
       ? 'Ranked ' + n + ' results for ' + term + '.'
       : 'eBay returned no results with a sold quantity for ' + term + '.' });
     const ranked = rankIdleItems(scans, settings);
@@ -274,7 +282,7 @@ async function checkIdle() {
       const wasCancelled = error instanceof ResearchCancelled;
       const requiresSignIn = error instanceof ResearchAccessError;
       const advance = !wasCancelled && !requiresSignIn && nextMinerIndex !== undefined;
-      await saveIdle({ ...state, minerPriorityIndex: advance ? nextMinerIndex : state.minerPriorityIndex,
+      await saveIdle({ ...state, ...minerProgress(state, advance ? nextMinerIndex : undefined),
         requiresSignIn, detail: wasCancelled
         ? 'Background research paused.'
         : error instanceof Error ? error.message : 'The idle search could not finish.' });
