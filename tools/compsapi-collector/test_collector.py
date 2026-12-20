@@ -63,16 +63,27 @@ class Tests(unittest.TestCase):
    self.assertEqual(endpoint,'usage');return 200,{'monthly_quota':300000,'monthly_used':240000,'rpm_limit':120,'plan':'business'},0
   with patch.object(c,'fetch',side_effect=fake):c.run(args)
   self.assertEqual(json.loads((p/'status.json').read_text())['state'],'twenty_percent_reserved')
- def test_miners_first_and_every_other_category_rotates(self):
+ def test_finish_miners_then_move_to_broad_categories(self):
   with self.state:
    for category in ['antiques','coins','tools','mining']:
     self.state.execute('insert into jobs(category,query,condition,start,end,priority) values(?,?,?,?,?,?)',(category,category,'used','2026-11-01','2026-11-30',-1 if category=='coins' else 0))
   picked=[]
-  for _ in range(12):
+  for _ in range(3):
    row=c.select_job(self.state,time.time());picked.append(row['category'])
    with self.state:c.record_dispatch(self.state,row['category'])
-  self.assertEqual(picked[::2],['mining']*6)
-  self.assertEqual(picked[1::2],['antiques','coins','tools']*2)
+  self.assertEqual(picked,['mining']*3)
+  with self.state:self.state.execute("update jobs set status='done' where category='mining'")
+  picked=[]
+  for _ in range(6):
+   row=c.select_job(self.state,time.time());picked.append(row['category'])
+   with self.state:c.record_dispatch(self.state,row['category'])
+  self.assertEqual(picked,['antiques','coins','tools']*2)
+ def test_completed_categories_not_reseeded_next_day(self):
+  p=pathlib.Path(self.tmp.name)/'seeds.json';p.write_text(json.dumps({'mining':'Antminer','coins':'coin'}));c.seed(self.state,p)
+  with self.state:self.state.execute("update meta set value='2026-01-01' where key='seeded_day'");self.state.execute("update jobs set status='done'")
+  count=self.state.execute('select count(*) from jobs').fetchone()[0];c.seed(self.state,p)
+  self.assertEqual(self.state.execute('select count(*) from jobs').fetchone()[0],count)
+  self.assertIsNone(c.select_job(self.state,time.time()))
  def test_unavailable_miners_do_not_stall_other_categories(self):
   with self.state:
    for cat in ['mining','coins']:

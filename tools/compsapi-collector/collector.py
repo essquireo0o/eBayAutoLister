@@ -67,8 +67,7 @@ def seed(c,path):
  today=dt.datetime.now(UTC).date();start=today-dt.timedelta(days=29)
  # Idempotent initial window; a service restart never re-seeds finished work.
  last=c.execute("select value from meta where key='seeded_day'").fetchone()
- if last and last[0]==today.isoformat():return
- if last:start=today-dt.timedelta(days=6)
+ if last:return # One finite backfill; never re-seed completed categories automatically.
  with c:
   for condition in CONDITIONS:
    for category,query in terms:enqueue(c,category,query,condition,start,today)
@@ -77,13 +76,12 @@ def seed(c,path):
 def metric(c,key,value):c.execute('insert into metrics values(?,?) on conflict(key) do update set value=value+excluded.value',(key,value))
 
 def select_job(state,now):
- """Alternate miner slots with least-recently-served non-mining categories."""
+ """Finish available miner backfill, then rotate other unfinished categories."""
  eligible="status='pending' and available_at<=? and id not in(select job_id from pending_pages)"
  categories=[r[0] for r in state.execute('select distinct category from jobs where '+eligible,(now,))]
  if not categories:return None
- saved=state.execute("select value from meta where key='dispatch_turn'").fetchone();turn=int(saved[0]) if saved else 0
  others=[category for category in categories if category!='mining']
- if 'mining' in categories and (turn%2==0 or not others):category='mining'
+ if 'mining' in categories:category='mining'
  else:
   turns={r['category']:r['turn'] for r in state.execute('select category,turn from category_turns')}
   category=min(others or categories,key=lambda name:(turns.get(name,0),name))
@@ -171,7 +169,9 @@ def run(args):
   return inserted
  def status(reason='running'):
   counts=dict(state.execute('select key,value from metrics'));jobs=dict(state.execute('select status,count(*) from jobs group by status'))
-  result={'updated':stamp(),'state':reason,'target':args.target,'database':str(args.database),'estimated_total':baseline+added,'rows_added_this_run':added,'workers':args.workers,'quota_fraction':args.quota_fraction,'budget':budget,'jobs':jobs,'metrics':counts,'category_dispatches':dict(state.execute('select category,dispatches from category_turns')),'scheduling':'50% mining; 50% rotating other available categories','disk_free_bytes':shutil.disk_usage(args.database.parent).free}
+  mining=dict(state.execute("select status,count(*) from jobs where category='mining' group by status"))
+  active=mining.get('pending',0)+mining.get('running',0);gaps=sum(mining.get(k,0) for k in ['capped','rejected','expired'])
+  result={'updated':stamp(),'state':reason,'target':args.target,'database':str(args.database),'estimated_total':baseline+added,'rows_added_this_run':added,'workers':args.workers,'quota_fraction':args.quota_fraction,'budget':budget,'jobs':jobs,'metrics':counts,'category_dispatches':dict(state.execute('select category,dispatches from category_turns')),'scheduling':'Finish available miner history first, then rotate unfinished other categories; no automatic repeat','mining_jobs':mining,'mining_backfill_state':'in_progress' if active else 'exhausted_with_gaps' if gaps else 'complete','disk_free_bytes':shutil.disk_usage(args.database.parent).free}
   tmp=args.state.parent/'status.json.new';tmp.write_text(json.dumps(result,indent=2));tmp.replace(args.state.parent/'status.json')
  with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
   while True:
