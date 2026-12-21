@@ -56,7 +56,9 @@ ING_APPRAISAL_OUT=<report file to write>
 dotnet test "ING eBay AutoLister.Tests" --filter "FullyQualifiedName~AppraisalOfflineHarness"
 ```
 
-It skips the live sold lookup and the AI fallback, so it shows what the stored comps alone answer.
+It skips the live sold lookup and the AI fallback, so it shows what the stored comps alone answer. It does run the
+category's valuation rule the way `/api/snap` does, so an item the comps price but the rule refuses shows as `none`
+with the reason beside it.
 
 ## Causes found behind the first score (fixed on branch `appraisal/fix-1`, 2026-12-21)
 
@@ -71,3 +73,24 @@ It skips the live sold lookup and the AI fallback, so it shows what the stored c
 - Rows with a price of 0 were counted as sales.
 
 See `Services/TypedQuery.cs`, `Services/WholeUnitComps.cs` and `AppraisalWholeProductTests.cs`.
+
+## Causes found behind the second score (84%, fixed on the same branch, 2026-12-21)
+
+- The price came from the 20 newest matching sales. For anything that sells daily that is one or two days (an Xbox
+  Series S was priced from twenty sales made on Black Friday). The lookup now also returns a price sample: accepted
+  sales taken at an even stride down all the candidates, kept to the last 60 days when that leaves at least 20. The
+  20 shown, and what feeds sell-through and liquidity, are unchanged.
+- Sales of the item plus extras ("w/ 2 Controllers & Headset", "with 5 games") carry every word of the name. They are
+  dropped from the price sample when they also sold for more than the plain ones.
+- A word in the title that says the thing is absent ("Disc-Free", "No Disc Drive") counted as having it.
+- Faulty and incomplete units ("BAD HDMI", "No SSD", "won't power on") counted as whole ones.
+- Miners: "S19" matched "S19k Pro" and "S19 XP" by prefix, and a hashrate only counted when both titles stated one.
+  A miner typed with a hashrate is now asked for by series, version and hashrate (`Services/MinerIdentity.cs`).
+- A name with a real part number ("1756-L61") still demanded every other word of the name ("ControlLogix") in each
+  comparable, which threw away most of that part's sales.
+- Sizes: "5.5 qt" did not find "5 1/2 qt", "5.5-Quart" or "5.5Qt".
+- "dutch oven" contains "oven", so it was filed under Appliances, whose rule refuses any row with no asking price.
+  An appraisal never has one. Cookware and countertop items are no longer appliances, and an appraisal of something
+  that is not a vehicle is no longer refused for having no ask.
+
+See `AppraisalRound2Tests.cs`.

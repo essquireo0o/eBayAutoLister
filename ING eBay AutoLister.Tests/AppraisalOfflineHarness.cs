@@ -53,15 +53,36 @@ public class AppraisalOfflineHarness
                     PartNumber = target.PartNumber, Model = target.Model, Brand = target.Brand,
                     Category = target.Category, Keywords = title, Condition = target.Condition, MaxComparables = 20,
                 });
-                var est = await estimator.EstimateAsync(target, summary.ComparableListings, title, "FIXED_PRICE", allowRealTerapeakScrape: false);
+                // As AnalyzeProductAsync does: priced from the wide sample when there is one.
+                IReadOnlyList<MarketplaceComparableResult> priceComps =
+                    summary.PriceSample.Count > summary.ComparableListings.Count ? summary.PriceSample : summary.ComparableListings;
+                var est = await estimator.EstimateAsync(target, priceComps, title, "FIXED_PRICE", allowRealTerapeakScrape: false);
                 sw.Stop();
+
+                // ...and as /api/snap does next: the category's valuation rule decides whether those
+                // comps may price it at all. No ask, because nobody typed one.
+                var listing = new LocalSupplyListing { Source = "snap", ItemId = "snap", Title = title, Price = 0m, IsAppraisal = true };
+                var category = ResaleCategoryCatalog.Classify(listing);
+                var refusal = "";
+                if (est.ExpectedSalePrice is > 0m)
+                {
+                    var valued = ResaleValuationRegistry.Default.Value(category, listing, new ResalePricing
+                    {
+                        LookupTitle = title, Median = est.MedianPrice, ExpectedSale = est.ExpectedSalePrice,
+                        SoldCompCount = summary.ComparableListings.Count, PricedCompCount = est.PricedOnCompCount,
+                        IdentityVerified = est.IdentityVerified,
+                    });
+                    if (valued.Pricing is null) refusal = valued.Valuation.Note;
+                }
+                var shown = refusal.Length > 0 ? "none" : est.ExpectedSalePrice?.ToString("0.00") ?? "none";
+                var span = priceComps.Where(c => c.SoldDate.HasValue).Select(c => c.SoldDate!.Value).ToList();
 
                 report.AppendLine($"=== {title}  (reference {reference})");
                 report.AppendLine($"    identity: brand={target.Brand} model={target.Model} part={target.PartNumber} cat={target.Category} cap={target.Capacity} gen={target.Generation} size={target.Size} proc={target.Processor}");
-                report.AppendLine($"    expected={est.ExpectedSalePrice} median={est.MedianPrice} p25={est.Percentile25} p75={est.Percentile75} comps={summary.ComparableListings.Count} pricedOn={est.PricedOnCompCount} identityVerified={est.IdentityVerified} {sw.ElapsedMilliseconds}ms");
+                report.AppendLine($"    expected={est.ExpectedSalePrice} median={est.MedianPrice} p25={est.Percentile25} p75={est.Percentile75} comps={summary.ComparableListings.Count} sample={priceComps.Count} ({(span.Count > 0 ? $"{span.Min():yyyy-MM-dd}..{span.Max():yyyy-MM-dd}" : "undated")}) category={category.Id}{(refusal.Length > 0 ? " REFUSED: " + refusal : "")} pricedOn={est.PricedOnCompCount} identityVerified={est.IdentityVerified} {sw.ElapsedMilliseconds}ms");
                 foreach (var c in summary.ComparableListings.OrderBy(c => c.SoldPrice))
                     report.AppendLine($"      {c.SoldPrice,9:0.00}  s{c.MatchScore,3}  {c.SoldDate:yyyy-MM-dd}  {c.Title}");
-                table.AppendLine($"{title} | {reference} | {est.ExpectedSalePrice?.ToString("0.00") ?? "none"} | {est.PricedOnCompCount}");
+                table.AppendLine($"{title} | {reference} | {shown} | {est.PricedOnCompCount}");
             }
         }
         finally

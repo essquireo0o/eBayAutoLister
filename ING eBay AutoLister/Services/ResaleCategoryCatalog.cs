@@ -199,7 +199,10 @@ public static class ResaleCategoryCatalog
                         "wall oven", "stove", "oven", "washer", "dryer"],
             // The one real collision in the catalog: a pressure washer is a tool, and Appliances sits
             // ahead of Tools in the picker's own ordering.
-            ExcludeKeywords = ["pressure washer", "power washer"],
+            // ...and cookware and countertop things named after the appliance they are not: these
+            // go in a box like anything else.
+            ExcludeKeywords = ["pressure washer", "power washer", "dutch oven", "toaster oven", "hair dryer",
+                               "blow dryer", "oven mitt", "oven mitts"],
             Hint = "Craigslist appliances board. Collected, so no shipping is charged against the profit.",
         },
         new()

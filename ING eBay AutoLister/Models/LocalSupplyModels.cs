@@ -93,6 +93,11 @@ public class LocalSupplyListing
     // being paid) is FreebiePricer's answer, not this field's. See Models/FreebieModels.cs.
     public FreebieDetails? Freebie { get; set; }
 
+    // True when this row is a question - "what is this worth?" - rather than an ad: the appraisal
+    // screen, where nobody has been offered a price and the missing price is not a defect of the
+    // listing. See GuardedCompsValuationProvider.Reject.
+    public bool IsAppraisal { get; set; }
+
     // ── Used, but still covered ───────────────────────────────────────────────
     // Null on every row whose listing said nothing about warranty — which is most of them. Non-null
     // means the item carries (or explicitly lacks) cover, and that cover is worth money on the

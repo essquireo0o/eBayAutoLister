@@ -46,6 +46,9 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
             var early = typed.ExclusionFor(candidate.Title);
             if (early is null && !target.IsCompatibilityListing && typed.IsSoldForIt(candidate.Title))
                 early = "Candidate is sold FOR this item (it names it after \"for\"/\"fits\"), target is the item itself";
+            // A name typed for a price means a whole working one; "BAD HDMI" and "No SSD" are not.
+            if (early is null && target.NegativeKeywords.Count == 0)
+                early = IncompleteUnit.ExclusionFor(target.OriginalText ?? target.RawText, candidate.Title);
             if (early is not null)
             {
                 return new ComparableMatch
@@ -218,7 +221,8 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
         // Generation/Capacity above, so a comp that simply omits its hashrate is not excluded.
         if (exclusionReason is null)
             exclusionReason = MinerHashrateConflict(target.RawText, candidate.Title)
-                           ?? MinerSeriesConflict(target.RawText, candidate.Title);
+                           ?? MinerSeriesConflict(target.RawText, candidate.Title)
+                           ?? MinerVersionConflict(target, candidate.Title);
         // Strict here too, and for the same reason: under the tolerant comparison two part numbers
         // sharing a prefix were not merely scored as a match, they were not even recognised as a
         // conflict, so nothing downstream got the chance to exclude the comp.
@@ -479,6 +483,20 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
         if (string.IsNullOrEmpty(text)) return null;
         var m = MinerSeriesToken.Match(text);
         return m.Success ? m.Groups[1].Value.ToUpperInvariant() : null;
+    }
+
+    // "S19 Pro", "S19 XP" and "S19 Hydro" are not an "S19 95TH": once the name states a hashrate
+    // it is one particular machine, and a version WORD on one side only is another one whatever
+    // the listing's hashrate says or leaves out. A bare "S19" stays the broad family search it has
+    // always been, and a revision letter ("S19j") stays tolerated here - see MinerSeriesConflict -
+    // and is held to the letter only by the search that asks for the miner by name
+    // (MinerIdentity.ExclusionFor).
+    private static string? MinerVersionConflict(NormalizedProduct target, string? candidateText)
+    {
+        var named = MinerIdentity.Parse(!string.IsNullOrWhiteSpace(target.OriginalText) ? target.OriginalText : target.RawText);
+        if (named?.Hashrate is null) return null;
+        var listed = MinerIdentity.Parse(candidateText);
+        return listed is null ? null : named.VersionWordConflict(listed);
     }
 
     private static string? MinerSeriesConflict(string? targetText, string? candidateText)

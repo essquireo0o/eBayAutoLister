@@ -193,7 +193,15 @@ public class GuardedCompsValuationProvider : IResaleValuationProvider
         // van nobody priced would clear the goldmine bar on return alone. Nobody gives away a
         // vehicle; the ad simply didn't say. A genuine giveaway comes through the freebie board,
         // which states its own cost basis and is left alone here.
-        if (listing.Freebie is null && listing.Price is null or <= 0m)
+        //
+        // Not an appraisal of something that ships or is collected, though. There the missing
+        // price is the question itself, not a hole in an ad, and refusing it left every typed
+        // "... dutch oven", "... toaster oven" and "... dryer" with no price at all (2026-12-21:
+        // a Le Creuset with 158 recent sales came back blank because its name contains "oven").
+        // The comps still have to pass the identity and count checks below. Vehicles stay refused:
+        // nothing here can tell a truck's comps from its tow hitch's without an ask to test against.
+        var appraisalOfGoods = listing.IsAppraisal && !category.IsVehicle;
+        if (!appraisalOfGoods && listing.Freebie is null && listing.Price is null or <= 0m)
         {
             return $"This ad doesn't state a price. There's nothing to measure a resale value against " +
                    $"on {_kindPhrase}, so check the sold listings and ask the seller what they want.";

@@ -35,7 +35,7 @@ namespace ING_eBay_AutoLister.Services;
 /// </list>
 /// <para>Nothing here names a brand or a product, and nothing is dropped on a word alone.</para>
 /// </remarks>
-public static class WholeUnitComps
+public static partial class WholeUnitComps
 {
     /// <summary>A suspect listing below this share of the whole-unit price is a part.</summary>
     public const decimal SuspectBelow = 0.60m;
@@ -68,7 +68,10 @@ public static class WholeUnitComps
         "bowl", "whisk", "hook", "attachment", "nozzle", "hose", "wand", "wrench", "seal", "gasket",
         "screw", "capacitor", "antenna", "dock", "left", "right", "plug", "socket",
         "connector", "harness", "protector", "label", "emblem", "trim", "panel", "door", "handle",
+        "psu", "fan", "shroud", "hashboard", "key", "chassis",
     };
+
+    public static bool IsPartWord(string word) => PartWords.Contains(word);
 
     // After one of these, what follows is something included with the item, not the item.
     private static readonly HashSet<string> BundleMarkers = new(StringComparer.Ordinal)
@@ -123,7 +126,16 @@ public static class WholeUnitComps
     /// </summary>
     public static bool Applies(NormalizedProduct target) =>
         !target.IsAccessoryListing && !target.IsCompatibilityListing && target.NegativeKeywords.Count == 0
-        && TypedQuery.From(target) is not null;
+        && QueryFor(target) is not null;
+
+    // The typed name's words. A miner's name is read the same way here: a hashboard or a power
+    // supply sold under the miner's full name is the same problem as a blade sold under a blender's.
+    private static TypedQuery? QueryFor(NormalizedProduct target)
+    {
+        if (TypedQuery.From(target) is { } typed) return typed;
+        var text = !string.IsNullOrWhiteSpace(target.OriginalText) ? target.OriginalText : target.RawText;
+        return MinerIdentity.Parse(text) is not null ? TypedQuery.Parse(text!) : null;
+    }
 
     /// <summary>
     /// The listings to price a whole product from. Returns the input unchanged whenever the
@@ -135,7 +147,7 @@ public static class WholeUnitComps
     {
         removed = 0;
         if (comps.Count < MinWholeUnits + 1 || !Applies(target)) return comps;
-        var query = TypedQuery.From(target)!;
+        var query = QueryFor(target)!;
 
         var suspect = comps.Select(c => SuspectWord(query, c.Title)).ToList();
         var whole = new List<decimal>();
@@ -171,6 +183,70 @@ public static class WholeUnitComps
 
         // Never price from nothing because of this: if it would empty the set, it has misread it.
         if (kept.Count == 0) return comps;
+        removed = comps.Count - kept.Count;
+        return kept;
+    }
+
+    // ── The other direction: the item plus a pile of extras ─────────────────────────────────
+
+    /// <summary>
+    /// A bundle is dropped only when it also sold for more than this multiple of what the plain
+    /// units did. A "bundle" that went for the ordinary price is an ordinary sale.
+    /// </summary>
+    public const decimal BundleAbove = 1.00m;
+
+    // After "with" / "w/" / "+" / "&": two or more of something, or the words that say extras.
+    [System.Text.RegularExpressions.GeneratedRegex(
+        @"(?:\bwith\b|\bw/|\bw\b|\+|&|\band\b|\bplus\b|\binclud\w+)\s*(?:\w+\s+){0,2}?" +
+        @"(?:(?:[2-9]|1\d|two|three|four|five|six)\s+(?:\w+\s+){0,2}?\w+s\b|extras?\b|games\b|accessories\b|more\b)" +
+        @"|\bbundle\b|\blot\b|\bcombo\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ExtrasSignal();
+
+    /// <summary>
+    /// The words that say this sale was the item plus extras ("w/ 2 Controllers &amp; Headset",
+    /// "with 5 games", "bundle"), or null. The name is not counted against itself.
+    /// </summary>
+    public static string? ExtrasWord(TypedQuery query, string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        var m = ExtrasSignal().Match(title);
+        if (!m.Success) return null;
+        var said = m.Value.Trim();
+        // "bundle" / "lot" / "kit with 2 batteries" in the name: the person asked for exactly that.
+        return TypedQuery.Words(said).Any(w => w.Length > 2 && query.Says(w)) ? null : said;
+    }
+
+    /// <summary>
+    /// Drops sales of the item plus extras that went for more than the plain units did.
+    /// </summary>
+    /// <remarks>
+    /// Why (2026-12-21): "Xbox Series S console" came back at $460 against $330 real. Eight of the
+    /// twenty comps were "w/ 2 Controllers &amp; Headset", "w/ 2 Controllers, Charging station" and
+    /// the like. They carry every word of the name and they are the console, so nothing excluded
+    /// them, but the money on top is for the extras. Same shape as the parts rule above, the other
+    /// way up: the words say "more than the item", and the price agrees.
+    /// </remarks>
+    public static List<MarketplaceComparableResult> DropDearerBundles(
+        NormalizedProduct target, List<MarketplaceComparableResult> comps, out int removed)
+    {
+        removed = 0;
+        if (comps.Count < MinWholeUnits + 1 || !Applies(target)) return comps;
+        var query = QueryFor(target)!;
+
+        var extras = comps.Select(c => ExtrasWord(query, c.Title)).ToList();
+        var plain = new List<decimal>();
+        for (var i = 0; i < comps.Count; i++)
+            if (extras[i] is null) plain.Add(MarketPriceEstimator.UnitSoldPrice(comps[i]));
+        if (plain.Count < MinWholeUnits || plain.Count == comps.Count) return comps;
+
+        var plainPrice = MarketplacePricingCalculator.Median(plain);
+        if (plainPrice <= 0m) return comps;
+
+        var kept = new List<MarketplaceComparableResult>(comps.Count);
+        for (var i = 0; i < comps.Count; i++)
+            if (extras[i] is null || MarketPriceEstimator.UnitSoldPrice(comps[i]) <= plainPrice * BundleAbove) kept.Add(comps[i]);
+
         removed = comps.Count - kept.Count;
         return kept;
     }

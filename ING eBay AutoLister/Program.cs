@@ -3740,6 +3740,7 @@ app.MapPost("/api/snap", async (
         Price = ask ?? 0m,
         PriceText = askWasKnown ? $"{ask:C}" : "",
         Location = sourceLabel,
+        IsAppraisal = true,
     };
 
     // What KIND of thing this is, decided before anything prices it — the same classification the
@@ -8996,8 +8997,14 @@ static async Task<MarketAnalysisResult> AnalyzeProductAsync(
     competition.CompetitionLevel = competition.CloseActiveComparableCount switch { 0 => "Low", <= 10 => "Moderate", _ => "High" };
 
     // ── Price estimate — local comps + Terapeak (lazy, rationed by the caller), adaptive blend ──
+    // Priced from the wide sample when the lookup has one (every accepted sale across the recent
+    // weeks), not from the 20 newest shown: for anything that sells daily those 20 are one or two
+    // days of sales. Everything else below - sell-through, liquidity, the comps on screen - still
+    // reads the 20.
+    IReadOnlyList<MarketplaceComparableResult> priceComparables =
+        localSummary.PriceSample.Count > localComparables.Count ? localSummary.PriceSample : localComparables;
     var priceEstimate = await priceEstimator.EstimateAsync(
-        target, localComparables, titleText, listingType, allowRealTerapeakScrape,
+        target, priceComparables, titleText, listingType, allowRealTerapeakScrape,
         competition.CloseActiveComparableCount, ct);
 
     // ── Sell-through ─────────────────────────────────────────────────────────────────────────

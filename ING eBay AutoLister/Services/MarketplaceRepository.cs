@@ -67,6 +67,16 @@ public sealed class MarketplaceRepository(
     // tiers are tried as well and the fuller answer wins.
     private const int TypedTierIsEnough = 5;
 
+    /// <summary>
+    /// About how many candidate rows are read for the price sample once the newest
+    /// <see cref="AcceptedEnough"/> are in hand: the rest are taken at an even stride, so the
+    /// sample reaches as far back as the candidates do instead of stopping at last Tuesday.
+    /// </summary>
+    private const int PriceSampleScan = 700;
+
+    /// <summary>How far back the price sample reaches, when there are enough sales inside it.</summary>
+    public const int PriceSampleDays = 60;
+
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
         if (!db.DatabaseFileExists) return false;
@@ -85,22 +95,22 @@ public sealed class MarketplaceRepository(
 
     public Task<IReadOnlyList<MarketplaceComparableResult>> SearchByPartNumberAsync(
         string partNumber, MarketplaceSearchFilters? filters = null, int limit = 12, CancellationToken ct = default) =>
-        SearchAsync(partNumber, BuildTarget(partNumber: partNumber, condition: filters?.Condition), strict: true, filters, limit, ct);
+        ShownAsync(partNumber, BuildTarget(partNumber: partNumber, condition: filters?.Condition), strict: true, filters, limit, ct);
 
     public Task<IReadOnlyList<MarketplaceComparableResult>> SearchByModelAsync(
         string model, MarketplaceSearchFilters? filters = null, int limit = 12, CancellationToken ct = default) =>
-        SearchAsync(model, BuildTarget(model: model, condition: filters?.Condition), strict: true, filters, limit, ct);
+        ShownAsync(model, BuildTarget(model: model, condition: filters?.Condition), strict: true, filters, limit, ct);
 
     public Task<IReadOnlyList<MarketplaceComparableResult>> SearchByBrandAsync(
         string brand, string? additionalKeywords = null, MarketplaceSearchFilters? filters = null, int limit = 12, CancellationToken ct = default) =>
-        SearchAsync(
+        ShownAsync(
             string.IsNullOrWhiteSpace(additionalKeywords) ? brand : $"{brand} {additionalKeywords}",
             BuildTarget(brand: brand, model: additionalKeywords, condition: filters?.Condition),
             strict: true, filters, limit, ct);
 
     public Task<IReadOnlyList<MarketplaceComparableResult>> SearchByKeywordAsync(
         string keywords, MarketplaceSearchFilters? filters = null, int limit = 12, CancellationToken ct = default) =>
-        SearchAsync(keywords, normalizer.Normalize(keywords), strict: false, filters, limit, ct);
+        ShownAsync(keywords, normalizer.Normalize(keywords), strict: false, filters, limit, ct);
 
     public async Task<MarketplacePricingSummary> FindComparablesAsync(MarketplaceLookupRequest request, CancellationToken ct = default)
     {
@@ -108,7 +118,7 @@ public sealed class MarketplaceRepository(
         var limit = request.MaxComparables > 0 ? request.MaxComparables : 12;
         var target = BuildTarget(request.Brand, request.Model, request.PartNumber, request.Category, request.Condition, request.Keywords);
 
-        (string Tier, string Query, IReadOnlyList<MarketplaceComparableResult> Results)? hit = null;
+        (string Tier, string Query, SearchOutcome Results)? hit = null;
 
         if (!db.DatabaseFileExists)
         {
@@ -131,10 +141,13 @@ public sealed class MarketplaceRepository(
                 // in whichever spelling a seller used - before the tiers below, which search on
                 // pieces of it and were answering with other variants. See TypedQuery.
                 var typed = TypedQuery.From(target);
-                (string Tier, string Query, IReadOnlyList<MarketplaceComparableResult> Results)? typedHit = null;
-                if (typed is not null && !string.IsNullOrWhiteSpace(request.Keywords))
+                // A miner is asked for by series, version and hashrate instead - see MinerIdentity.
+                var miner = typed is null ? MinerIdentity.Parse(request.Keywords) : null;
+                var named = typed is not null ? NamedSearch.For(typed) : miner is not null ? NamedSearch.For(miner) : null;
+                (string Tier, string Query, SearchOutcome Results)? typedHit = null;
+                if (named is not null && !string.IsNullOrWhiteSpace(request.Keywords))
                 {
-                    var results = await SearchAsync(request.Keywords, target, strict: true, filters, limit, connection, ct, typed);
+                    var results = await SearchAsync(request.Keywords, target, strict: true, filters, limit, connection, ct, named);
                     if (results.Count > 0) typedHit = ("typed name", request.Keywords, results);
                     if (results.Count >= TypedTierIsEnough) hit = typedHit;
                 }
@@ -182,8 +195,10 @@ public sealed class MarketplaceRepository(
 
         var effectiveQuery = hit?.Query ?? request.PartNumber ?? request.Model ?? request.Brand ?? request.Keywords ?? "";
         var summary = MarketplacePricingCalculator.Summarize(
-            effectiveQuery, hit?.Results ?? [], request.Condition,
+            effectiveQuery, hit?.Results.Shown ?? [], request.Condition,
             liquidityService: liquidity, activeCompetitionCount: request.ActiveCompetitionCount);
+        if (hit is not null && hit.Value.Results.PriceSample.Count > summary.ComparableListings.Count)
+            summary.PriceSample = hit.Value.Results.PriceSample.ToList();
 
         log.Add(summary.MatchCount > 0 ? "Info" : "Warning", "Marketplace pricing lookup",
             summary.MatchCount > 0
@@ -215,7 +230,29 @@ public sealed class MarketplaceRepository(
 
     // Standalone entry point (used by the public SearchByXAsync methods, and tests) — opens and
     // tears down its own connection for a single, one-off search.
-    private async Task<IReadOnlyList<MarketplaceComparableResult>> SearchAsync(
+    /// <summary>What one search found: the few to show, and the many to price from.</summary>
+    private sealed record SearchOutcome(
+        IReadOnlyList<MarketplaceComparableResult> Shown, IReadOnlyList<MarketplaceComparableResult> PriceSample)
+    {
+        public static readonly SearchOutcome Nothing = new([], []);
+        public int Count => Shown.Count;
+    }
+
+    /// <summary>
+    /// A search that asks for the item by name: what to ask the index, what to ask a table without
+    /// one, and the word-for-word test each row must then pass.
+    /// </summary>
+    private sealed record NamedSearch(
+        string Fts, IReadOnlyList<IReadOnlyList<string>> LikeGroups, Func<string, string?> ExclusionFor)
+    {
+        public static NamedSearch For(TypedQuery typed) =>
+            new(typed.ToFtsQuery(), typed.ToLikeGroups(), title => typed.ExclusionFor(title, everyWord: true));
+
+        public static NamedSearch For(MinerIdentity miner) =>
+            new(miner.ToFtsQuery(), miner.ToLikeGroups(), miner.ExclusionFor);
+    }
+
+    private async Task<IReadOnlyList<MarketplaceComparableResult>> ShownAsync(
         string sqlQueryText, NormalizedProduct target, bool strict, MarketplaceSearchFilters? filters, int limit, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sqlQueryText)) return [];
@@ -234,19 +271,19 @@ public sealed class MarketplaceRepository(
             return [];
         }
 
-        return await SearchAsync(sqlQueryText, target, strict, filters, limit, connection, ct);
+        return (await SearchAsync(sqlQueryText, target, strict, filters, limit, connection, ct)).Shown;
     }
 
     // Shared-connection core — lets FindComparablesAsync run all of its lookup tiers against one
     // already-open connection instead of each tier opening its own.
-    private async Task<IReadOnlyList<MarketplaceComparableResult>> SearchAsync(
+    private async Task<SearchOutcome> SearchAsync(
         string sqlQueryText, NormalizedProduct target, bool strict, MarketplaceSearchFilters? filters, int limit, SqliteConnection connection, CancellationToken ct,
-        TypedQuery? typed = null)
+        NamedSearch? typed = null)
     {
-        if (string.IsNullOrWhiteSpace(sqlQueryText)) return [];
+        if (string.IsNullOrWhiteSpace(sqlQueryText)) return SearchOutcome.Nothing;
 
         var importantWords = MarketplaceMatcher.ImportantWords(MarketplaceMatcher.Normalize(sqlQueryText));
-        if (importantWords.Count == 0 && typed is null) return []; // nothing but generic words — refuse to "match" on that
+        if (importantWords.Count == 0 && typed is null) return SearchOutcome.Nothing; // nothing but generic words — refuse to "match" on that
 
         var sw = Stopwatch.StartNew();
         try
@@ -256,50 +293,59 @@ public sealed class MarketplaceRepository(
             // A whole product typed by name: a bare "case"/"cover" in a title is weighed against
             // what the listing sold for (WholeUnitComps, below) rather than excluded on the word.
             var wholeUnit = WholeUnitComps.Applies(target);
+            var namedItem = !string.IsNullOrWhiteSpace(target.OriginalText) ? target.OriginalText : target.RawText;
             var rejected = 0;
             var noPrice = 0;
+
+            // Two readings of the same rows, in one pass. `accepted` is what this always was: the
+            // newest AcceptedEnough sales, from which the few shown are picked. `sampled` is for
+            // the price: one row in every `stride`, all the way down the candidates, so it covers
+            // as many weeks as they do. While the newest are still being collected every row is
+            // read (the ones on the stride go to both); after that only the stride is.
+            var stride = Math.Max(1, rows.Count / PriceSampleScan);
             var accepted = new List<MarketplaceComparableResult>();
-            foreach (var row in rows)
+            var sampled = new List<MarketplaceComparableResult>();
+            for (var at = 0; at < rows.Count; at++)
             {
+                var onStride = at % stride == 0;
+                var collectingNewest = accepted.Count < AcceptedEnough;   // rows arrive newest-first
+                if (!collectingNewest && !onStride) continue;
+
+                var row = rows[at];
                 // A sale with no price is not a comparable. 0.0 rows are in the table (a price the
                 // collector could not read) and each one counted as a real $0 sale in the median.
                 if (row.Price <= 0m) { noPrice++; continue; }
 
                 // Asked for word for word, so answered word for word: the database's own matching
                 // is by prefix and substring and returns more than that.
-                if (typed is not null && typed.ExclusionFor(row.Title, everyWord: true) is not null) { rejected++; continue; }
+                if (typed is not null && typed.ExclusionFor(row.Title) is not null) { rejected++; continue; }
+                // ...and asked for by name means a whole, working one - see IncompleteUnit.
+                if (typed is not null && IncompleteUnit.ExclusionFor(namedItem, row.Title) is not null) { rejected++; continue; }
 
                 var candidate = BuildResult(row);
                 var match = matcher.Match(target, candidate, deferAccessoryWords: wholeUnit);
                 if (match.Excluded) { rejected++; continue; }
                 candidate.MatchScore = match.MatchConfidence;
-                accepted.Add(candidate);
-                if (accepted.Count >= AcceptedEnough) break;   // rows arrive newest-first
+                if (collectingNewest) accepted.Add(candidate);
+                if (onStride) sampled.Add(candidate);
             }
 
-            var scored = MarketplaceMatcher.DeduplicateByItemId(accepted);
-
-            var partsRemoved = 0;
-            if (wholeUnit) scored = WholeUnitComps.Filter(target, scored, out partsRemoved);
-
-            if (filters?.SoldAfter is DateTime after)
-                scored = scored.Where(r => r.SoldDate is null || r.SoldDate >= after).ToList();
-            if (filters?.SoldBefore is DateTime before)
-                scored = scored.Where(r => r.SoldDate is null || r.SoldDate <= before).ToList();
-
-            var final = scored
+            var final = Settle(accepted, target, wholeUnit, filters, out var partsRemoved)
                 .OrderByDescending(r => r.MatchScore)
                 .ThenByDescending(r => r.SoldDate ?? DateTime.MinValue)
                 .Take(limit)
                 .ToList();
 
+            var priceSample = PriceSampleFrom(Settle(sampled, target, wholeUnit, filters, out _), final, target, wholeUnit, limit);
+
             sw.Stop();
             log.Add("Info", "Marketplace search executed",
                 $"Query: \"{sqlQueryText}\" ({(strict ? "strict" : "broad")}); Candidates: {rows.Count}; " +
                 $"Rejected by matcher: {rejected}; No price: {noPrice}; Accepted: {accepted.Count}; " +
-                $"Parts/accessories removed: {partsRemoved}; Returned: {final.Count}; Duration: {sw.ElapsedMilliseconds}ms");
+                $"Parts/accessories removed: {partsRemoved}; Returned: {final.Count}; Price sample: {priceSample.Count}; " +
+                $"Duration: {sw.ElapsedMilliseconds}ms");
 
-            return final;
+            return new SearchOutcome(final, priceSample);
         }
         catch (OperationCanceledException)
         {
@@ -311,14 +357,59 @@ public sealed class MarketplaceRepository(
             // this must degrade to "no local data" rather than take down the caller.
             sw.Stop();
             log.Add("Warning", "Marketplace lookup failed", ex.Message);
-            return [];
+            return SearchOutcome.Nothing;
         }
         catch (Exception ex)
         {
             sw.Stop();
             log.Add("Warning", "Marketplace lookup failed", ex.Message);
-            return [];
+            return SearchOutcome.Nothing;
         }
+    }
+
+    // One listing once, parts and accessories weighed against the sale price, and the caller's
+    // date filters - the same steps for the rows shown and the rows priced from.
+    private static List<MarketplaceComparableResult> Settle(
+        List<MarketplaceComparableResult> comps, NormalizedProduct target, bool wholeUnit,
+        MarketplaceSearchFilters? filters, out int partsRemoved)
+    {
+        partsRemoved = 0;
+        var scored = MarketplaceMatcher.DeduplicateByItemId(comps);
+        if (wholeUnit) scored = WholeUnitComps.Filter(target, scored, out partsRemoved);
+
+        if (filters?.SoldAfter is DateTime after)
+            scored = scored.Where(r => r.SoldDate is null || r.SoldDate >= after).ToList();
+        if (filters?.SoldBefore is DateTime before)
+            scored = scored.Where(r => r.SoldDate is null || r.SoldDate <= before).ToList();
+        return scored;
+    }
+
+    /// <summary>
+    /// The sales to price from: as good a match as the ones shown, from the last
+    /// <see cref="PriceSampleDays"/> days when that leaves enough of them, with the item-plus-extras
+    /// sales that went for more than the plain ones taken out.
+    /// </summary>
+    private static List<MarketplaceComparableResult> PriceSampleFrom(
+        List<MarketplaceComparableResult> sampled, List<MarketplaceComparableResult> shown,
+        NormalizedProduct target, bool wholeUnit, int limit)
+    {
+        if (shown.Count == 0) return [];
+
+        // Never weaker evidence than what is shown: a sample padded with looser matches would
+        // trade the right item for a bigger count.
+        var floor = shown.Min(r => r.MatchScore);
+        var sample = sampled.Where(r => r.MatchScore >= floor).ToList();
+
+        var dated = sample.Where(r => r.SoldDate.HasValue).Select(r => r.SoldDate!.Value).ToList();
+        if (dated.Count > 0)
+        {
+            var since = dated.Max().AddDays(-PriceSampleDays);
+            var recent = sample.Where(r => r.SoldDate is null || r.SoldDate >= since).ToList();
+            if (recent.Count >= Math.Max(limit, 1)) sample = recent;
+        }
+
+        if (wholeUnit) sample = WholeUnitComps.DropDearerBundles(target, sample, out _);
+        return sample;
     }
 
     private readonly record struct CandidateRow(
@@ -327,7 +418,7 @@ public sealed class MarketplaceRepository(
 
     private static async Task<List<CandidateRow>> FetchCandidatesAsync(
         SqliteConnection connection, string queryText, List<string> importantWords,
-        bool strict, MarketplaceSearchFilters? filters, CancellationToken ct, TypedQuery? typed = null)
+        bool strict, MarketplaceSearchFilters? filters, CancellationToken ct, NamedSearch? typed = null)
     {
         using var command = connection.CreateCommand();
 
@@ -345,7 +436,7 @@ public sealed class MarketplaceRepository(
             // One group per required word of the typed name; any spelling of it satisfies the group.
             var groups = new List<string>();
             var g = 0;
-            foreach (var alternatives in typed.ToLikeGroups())
+            foreach (var alternatives in typed.LikeGroups)
             {
                 var likes = new List<string>();
                 foreach (var alternative in alternatives)
@@ -413,7 +504,7 @@ public sealed class MarketplaceRepository(
         {
             // FTS matches whole words where LIKE matched substrings, so each word gets a
             // prefix wildcard: "s19*" still finds "S19j", which "%s19%" did.
-            var terms = typed is not null ? typed.ToFtsQuery() : string.Join(" ", importantWords
+            var terms = typed is not null ? typed.Fts : string.Join(" ", importantWords
                 .Select(w => "\"" + w.Replace("\"", "") + "\"*"));
             command.Parameters.AddWithValue("@fts", terms);
             var extra = where.Skip(1).ToList();   // keep price/condition filters, drop the LIKE

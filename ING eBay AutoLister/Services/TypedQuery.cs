@@ -59,6 +59,22 @@ public sealed partial class TypedQuery
 
     private readonly HashSet<string> _allWords;
 
+    // Where in Core the name's part number sits ("1756", "l61"), when it has a real one.
+    private int _partStart = -1;
+    private int _partLength;
+
+    /// <summary>
+    /// True when the name carries a real part number ("1756-L61", "A06B-6079-H106", "WH-1000XM4").
+    /// The part number is then the whole identity: a listing that has it IS the item whether or
+    /// not it repeats the maker or the family name around it.
+    /// </summary>
+    /// <remarks>
+    /// Why (2026-12-21): "Allen Bradley 1756-L61 ControlLogix" demanded the word "ControlLogix" of
+    /// every comparable, so the sales titled "Allen-Bradley 1756-L61/B PLC Processor" were thrown
+    /// away and the price came from the minority that spell the family out.
+    /// </remarks>
+    public bool IdentifiedByPartNumber => _partStart >= 0;
+
     private TypedQuery(List<Token> core, HashSet<string> allWords)
     {
         Core = core;
@@ -110,6 +126,52 @@ public sealed partial class TypedQuery
         return Parse(text);
     }
 
+    // Hyphen-joined letters and digits, at least one of each: "1756-L61", "A06B-6079-H106".
+    [GeneratedRegex(@"(?<![A-Za-z0-9-])(?=[A-Za-z0-9-]*[A-Za-z])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+(?![A-Za-z0-9-])")]
+    private static partial Regex HyphenatedCode();
+
+    // Read off the text as typed. The normalizer's own PartNumber is taken after it has split
+    // words at capitals, which turns "A06B-6079-H106" into "B-6079-H106".
+    private void FindPartNumber(string text)
+    {
+        var pieces = Words(HyphenatedCode().Match(text).Value);
+        if (!IsRealPartNumber(pieces)) return;
+        // A name that also asks for a piece of the thing ("1756-L61 battery", "key for 1756-L61")
+        // keeps every word: the part number alone would price the whole unit.
+        if (_allWords.Any(w => WholeUnitComps.IsPartWord(w) || CompatibilityMarkers.Contains(w))) return;
+
+        for (var start = 0; start + pieces.Count <= Core.Count; start++)
+        {
+            var same = true;
+            for (var i = 0; i < pieces.Count && same; i++) same = Core[start + i].Text == pieces[i];
+            if (!same) continue;
+            _partStart = start;
+            _partLength = pieces.Count;
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Two or more hyphenated pieces, long enough and with enough digits to be a catalogue number,
+    /// and not just measurements ("18-55mm", "5.5-quart").
+    /// </summary>
+    public static bool IsRealPartNumber(IReadOnlyList<string> pieces)
+    {
+        if (pieces.Count < 2) return false;
+        var joined = string.Concat(pieces);
+        if (joined.Length < 6 || joined.Count(char.IsDigit) < 3) return false;
+        // "18", "55mm": a number, or a number with a short unit after it.
+        static bool Measurement(string piece)
+        {
+            var i = 0;
+            while (i < piece.Length && (char.IsDigit(piece[i]) || piece[i] == '.')) i++;
+            return i > 0 && piece.Length - i <= 2 && piece[i..].All(char.IsLetter);
+        }
+        return !pieces.All(Measurement);
+    }
+
+    private bool IsPartToken(int position) => position >= _partStart && position < _partStart + _partLength;
+
     public static TypedQuery? Parse(string text)
     {
         var core = new List<Token>();
@@ -140,7 +202,9 @@ public sealed partial class TypedQuery
         }
 
         if (core.Count == 0 || core.Count > MaxCoreTokens) return null;
-        return new TypedQuery(core, all);
+        var query = new TypedQuery(core, all);
+        query.FindPartNumber(text);
+        return query;
     }
 
     // ── Reading a title into words ───────────────────────────────────────────────────────────
@@ -216,6 +280,8 @@ public sealed partial class TypedQuery
     {
         var words = new List<string>();
         if (string.IsNullOrWhiteSpace(title)) return words;
+        // "5 1/2 qt" and "5-1/2 qt" are "5.5 qt".
+        if (title.Contains('/')) title = MixedFraction().Replace(title, FractionAsDecimal);
         foreach (var raw in RawWords(title))
             foreach (var piece in SplitWord(raw))
             {
@@ -224,6 +290,28 @@ public sealed partial class TypedQuery
             }
         return words;
     }
+
+    [GeneratedRegex(@"(?<![\d./])(\d{1,3})[ -]([1357])/(2|4|8)(?![\d/])")]
+    private static partial Regex MixedFraction();
+
+    private static string FractionAsDecimal(Match m)
+    {
+        var value = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)
+                  + decimal.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) / decimal.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+        return value.ToString("0.###", CultureInfo.InvariantCulture);
+    }
+
+    // Units sellers write either way. One statement, two spellings: "5.5 qt" is "5.5 quart".
+    private static readonly string[][] UnitSpellings =
+    [
+        ["qt", "qts", "quart", "quarts"], ["oz", "ounce", "ounces"], ["lb", "lbs", "pound", "pounds"],
+        ["in", "inch", "inches"], ["ft", "foot", "feet"], ["gal", "gallon", "gallons"],
+        ["l", "liter", "liters", "litre", "litres"], ["ml", "milliliter", "milliliters"],
+        ["yd", "yds", "yard", "yards"], ["pc", "pcs", "piece", "pieces"],
+    ];
+
+    private static string[] SpellingsOf(string word) =>
+        UnitSpellings.FirstOrDefault(group => group.Contains(word)) ?? [];
 
     // ── Is this listing the typed item? ──────────────────────────────────────────────────────
 
@@ -269,8 +357,12 @@ public sealed partial class TypedQuery
 
             if (VariantWords.Contains(token.Text))
                 return $"The item named is a \"{token.Text}\" version, this listing is not";
-            if (everyWord) return $"Listing does not say \"{token.Text}\"";
+            // With a real part number in the name, the words around it are description.
+            if (everyWord && !IdentifiedByPartNumber) return $"Listing does not say \"{token.Text}\"";
         }
+
+        if (SaysItHasNone(candidateTitle!) is { } none)
+            return $"Listing says it has no \"{none}\", which the item named has";
 
         // A variant word the name does not have. Words already taken as part of the name are not
         // counted: the "pro" of "Go Pro" is the name, not a variant.
@@ -280,6 +372,30 @@ public sealed partial class TypedQuery
             return $"Listing is a \"{words[i]}\" version, the item named is not";
         }
 
+        return null;
+    }
+
+    [GeneratedRegex(@"\b(?:no|non|without)[ -]+([a-z]{3,})\b|\b([a-z]{3,})-(?:free|less)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SaidToBeMissing();
+
+    /// <summary>
+    /// A word of the name that the listing mentions only to say it is absent: "Disc-Free" for a
+    /// name that says "disc", "no controller" for one that says "controller". Having the word in
+    /// the title is not the same as having the thing.
+    /// </summary>
+    private string? SaysItHasNone(string title)
+    {
+        foreach (Match m in SaidToBeMissing().Matches(title))
+        {
+            var word = (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).ToLowerInvariant();
+            if (!Core.Any(t => t.Text == word)) continue;
+            // Said plainly elsewhere in the title as well ("Disc Edition ... no disc included")
+            // is too mixed to call.
+            var mentions = Regex.Matches(title, $@"\b{Regex.Escape(word)}\b", RegexOptions.IgnoreCase).Count;
+            var denials = SaidToBeMissing().Matches(title).Count(d =>
+                string.Equals(d.Groups[1].Success ? d.Groups[1].Value : d.Groups[2].Value, word, StringComparison.OrdinalIgnoreCase));
+            if (mentions <= denials) return word;
+        }
         return null;
     }
 
@@ -447,6 +563,13 @@ public sealed partial class TypedQuery
                     return (i, 1);
         }
 
+        // A unit in its other spelling: "qt" in "5.5 Quart".
+        foreach (var spelling in SpellingsOf(token.Text))
+        {
+            var at = words.IndexOf(spelling);
+            if (at >= 0) return (at, 1);
+        }
+
         // The listing writes it as two words: "air pods", "128 gb", "hero 9".
         for (var i = 0; i + 1 < words.Count; i++)
         {
@@ -478,7 +601,18 @@ public sealed partial class TypedQuery
     /// Deliberately a little wider than <see cref="ExclusionFor"/> (plain words are matched by
     /// prefix), never narrower: the database proposes, the matcher decides.
     /// </remarks>
-    public string ToFtsQuery() => string.Join(" AND ", Core.Select((t, i) => FtsUnit(t, i)));
+    public string ToFtsQuery()
+    {
+        if (!IdentifiedByPartNumber) return string.Join(" AND ", Core.Select((t, i) => FtsUnit(t, i)));
+
+        // The part number as sellers write it - "1756-L61" and "1756 L61" are the same phrase to
+        // the index, "1756L61" is one word - and any other number in the name. Not the words.
+        var part = Core.Skip(_partStart).Take(_partLength).Select(t => t.Text.Replace('.', ' ')).ToList();
+        var units = new List<string> { $"(\"{string.Join(' ', part)}\" OR \"{string.Concat(part)}\")" };
+        for (var i = 0; i < Core.Count; i++)
+            if (!IsPartToken(i) && Core[i].HasDigit) units.Add(FtsUnit(Core[i], i));
+        return string.Join(" AND ", units);
+    }
 
     private string FtsUnit(Token token, int position)
     {
@@ -495,6 +629,20 @@ public sealed partial class TypedQuery
 
         foreach (var split in token.SplitForms)
             alternatives.Add($"\"{string.Join(' ', split)}\"");
+
+        foreach (var spelling in SpellingsOf(token.Text))
+            if (spelling != token.Text) alternatives.Add($"\"{spelling}\"");
+
+        // "5.5" is also written "5 1/2", and stuck to its unit ("5.5Qt" is "5" + "5qt" to the index).
+        if (token.IsNumber && token.Text.Contains('.'))
+        {
+            if (AsMixedFraction(token.Text) is { } fraction) alternatives.Add($"\"{fraction}\"");
+            if (position + 1 < Core.Count && !Core[position + 1].HasDigit)
+                alternatives.Add($"\"{asPhrase}{Core[position + 1].Text}\"*");
+        }
+        // ...and the unit after such a number is then inside the number's own word.
+        if (!token.HasDigit && position > 0 && Core[position - 1].IsNumber && Core[position - 1].Text.Contains('.'))
+            alternatives.Add($"\"{Core[position - 1].Text.Replace('.', ' ')}{token.Text}\"*");
 
         // Joined to a neighbour: typed "hero 9", listed "hero9".
         if (!token.Text.Contains('.'))
@@ -519,11 +667,30 @@ public sealed partial class TypedQuery
         for (var i = 0; i < Core.Count; i++)
         {
             var token = Core[i];
+            if (IdentifiedByPartNumber && !token.HasDigit) continue;
             var alternatives = new List<string> { token.Text };
             foreach (var split in token.SplitForms) alternatives.Add(string.Join(' ', split));
+            foreach (var spelling in SpellingsOf(token.Text)) alternatives.Add(spelling);
+            if (token.IsNumber && AsMixedFraction(token.Text) is { } fraction)
+            {
+                var slash = fraction[..fraction.LastIndexOf(' ')] + "/" + fraction[(fraction.LastIndexOf(' ') + 1)..];   // "5 1/2"
+                alternatives.Add(slash);
+                alternatives.Add(slash.Replace(' ', '-'));                                                               // "5-1/2"
+            }
             groups.Add(alternatives.Distinct().ToList());
         }
         return groups;
+    }
+
+    // "5.5" -> "5 1 2", the three words the index holds for "5 1/2". Halves, quarters and eighths.
+    private static string? AsMixedFraction(string number)
+    {
+        if (!decimal.TryParse(number, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)) return null;
+        var whole = decimal.Truncate(value);
+        var eighths = (value - whole) * 8m;
+        if (whole < 1m || eighths != decimal.Truncate(eighths) || eighths == 0m) return null;
+        var (top, bottom) = ((int)eighths) switch { 4 => (1, 2), 2 => (1, 4), 6 => (3, 4), var e => (e, 8) };
+        return $"{whole:0} {top} {bottom}";
     }
 
     private static string OrdinalSuffix(int n) => (n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch

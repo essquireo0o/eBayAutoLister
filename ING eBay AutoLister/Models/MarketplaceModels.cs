@@ -71,6 +71,15 @@ public class MarketplacePricingSummary
     public int ConfidenceScore { get; set; } // 0-100
     public List<MarketplaceComparableResult> ComparableListings { get; set; } = [];
 
+    // The sales to take the PRICE from: every accepted sale of the item spread over the recent
+    // weeks, not only the handful shown. ComparableListings is the newest best-matching few - right
+    // for "show me some" and for how fast it sells, wrong for a price, because for a busy item
+    // those few are all from the last day or two (2026-12-21: an Xbox Series S priced from twenty
+    // sales made on Black Friday). Empty when the lookup had nothing more than ComparableListings.
+    // Not serialized: it can be hundreds of rows and no screen lists them.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<MarketplaceComparableResult> PriceSample { get; set; } = [];
+
     // Headline sell-through/liquidity fields (see LiquidityScoringService) — duplicated here at
     // the top level for convenient access alongside price/confidence; Liquidity below carries
     // every other computed field (velocity, days between sales, trend, competition).
