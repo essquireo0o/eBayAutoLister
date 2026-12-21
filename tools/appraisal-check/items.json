@@ -1,6 +1,6 @@
 [
  {"id":"garmin-fenix6-pro","title":"Garmin Fenix 6 Pro","must":["garmin","6","pro"],"any":["fenix","fēnix"],"not":["6x","6s","sapphire","band only","strap","charger"]},
- {"id":"airpods-pro-2","title":"Apple AirPods Pro 2nd Generation","must":["airpods","pro","2nd"],"not":["case only","left","right","replacement","tips","charging case only"]},
+ {"id":"airpods-pro-2","title":"Apple AirPods Pro 2nd Generation","must":["airpods","pro","2nd"],"not":["case only","charging case only","ear tips","earbud only","left","one airpod","replacement","right","single","tips"]},
  {"id":"switch-oled","title":"Nintendo Switch OLED console","must":["nintendo","switch","oled","console"],"not":["dock only","shell","case"]},
  {"id":"sony-xm4","title":"Sony WH-1000XM4 headphones","must":["sony","1000xm4"],"not":["wf","pads","case only","cushion"]},
  {"id":"kitchenaid-artisan","title":"KitchenAid Artisan stand mixer","must":["kitchenaid","artisan","mixer"],"not":["bowl only","attachment","mini","whisk","hook"]},
@@ -15,7 +15,7 @@
  {"id":"bose-qc45","title":"Bose QuietComfort 45 headphones","must":["bose","quietcomfort","45"],"not":["pads","case only","cushion"]},
  {"id":"dyson-v8","title":"Dyson V8 cordless vacuum","must":["dyson","v8","vacuum"],"not":["battery","filter","head","wand","bin","charger","attachment"]},
  {"id":"instant-pot-duo-6","title":"Instant Pot Duo 6 quart","must":["instant","pot","duo","6"],"not":["lid only","ring","inner pot"]},
- {"id":"vitamix-5200","title":"Vitamix 5200 blender","must":["vitamix","5200"],"not":["container only","lid","tamper","pitcher only","base only"]},
+ {"id":"vitamix-5200","title":"Vitamix 5200 blender","must":["vitamix","5200"],"not":["base only","blade","container","container only","cookbook","coupling","gasket","jar","lid","motor","pitcher only","recipe","socket","tamper"]},
  {"id":"griswold-8","title":"Griswold #8 cast iron skillet","must":["griswold","skillet","8"],"not":["lid only"]},
  {"id":"lego-75257","title":"LEGO Star Wars Millennium Falcon 75257","must":["lego","75257"],"not":["minifig","instructions","manual","box only"]},
  {"id":"ps5-disc","title":"Sony PlayStation 5 disc console","must":["playstation","5","console","disc"],"not":["controller only","stand","plates","digital"]},
@@ -35,12 +35,12 @@
  {"id":"rayban-rb2140","title":"Ray-Ban Wayfarer RB2140 sunglasses","must":["ray","ban","rb2140"],"not":["lenses only","case only","frame only"]},
  {"id":"fluke-87v","title":"Fluke 87V multimeter","must":["fluke","87v"],"not":["leads","case only","holster"]},
  {"id":"milwaukee-2767","title":"Milwaukee 2767-20 M18 Fuel impact wrench","must":["milwaukee","2767"],"not":["boot","housing","anvil"]},
- {"id":"singer-221","title":"Singer Featherweight 221 sewing machine","must":["singer","featherweight","221"],"not":["case only","manual","bobbin","foot","pedal","belt","decal"]},
+ {"id":"singer-221","title":"Singer Featherweight 221 sewing machine","must":["singer","featherweight","221"],"not":["attachments","belt","bobbin","book","buttonholer","case only","decal","feet","foot","hook","light","manual","motor","needle","parts","pedal","plate","table","tension","zigzag"]},
  {"id":"technics-sl1200mk2","title":"Technics SL-1200MK2 turntable","must":["technics"],"any":["1200mk2","sl1200mk2"],"not":["dust cover","tonearm","platter","headshell","lid"]},
  {"id":"nikon-d3500-kit","title":"Nikon D3500 with 18-55mm lens","must":["nikon","d3500","18"],"not":["body only","battery","charger only"]},
  {"id":"kindle-paperwhite-11","title":"Amazon Kindle Paperwhite 11th Generation","must":["kindle","paperwhite","11th"],"not":["case","cover","signature"]},
  {"id":"quest-2-128","title":"Meta Quest 2 128GB VR headset","must":["quest","2","128gb"],"not":["controller only","strap","facial","case only"]},
- {"id":"roomba-i7","title":"iRobot Roomba i7 robot vacuum","must":["roomba","i7"],"not":["battery","bin","brush","base only","dock only","filter","wheel"]},
+ {"id":"roomba-i7","title":"iRobot Roomba i7 robot vacuum","must":["roomba","i7"],"not":["base only","battery","bin","brush","charger","dock only","filter","mop pad","roller","side brush","tank","virtual wall","wheel"]},
  {"id":"shure-sm7b","title":"Shure SM7B microphone","must":["shure","sm7b"],"not":["windscreen","mount","stand"]},
  {"id":"fender-player-strat","title":"Fender Player Stratocaster electric guitar","must":["fender","player","stratocaster"],"not":["neck","body only","pickguard","loaded","pickups"]}
 ]
