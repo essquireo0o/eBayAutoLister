@@ -53,6 +53,20 @@ public sealed class MarketplaceRepository(
     // against a table that "may contain millions of rows" regardless of how common the words are.
     private const int SqlCandidateLimit = 500;
 
+    // A typed name's search is exact about every word, so the rows it returns are nearly all the
+    // right product line and it can afford to read far more of them. It needs to: the parts and
+    // accessories of a popular product outnumber the product, and WholeUnitComps can only tell
+    // them apart with a real sample of both in hand.
+    private const int TypedCandidateLimit = 2000;
+
+    // Enough accepted comps to price from and to tell whole units from parts. Matching stops
+    // here; rows are read newest-first, so what is left unread is the oldest.
+    private const int AcceptedEnough = 200;
+
+    // The typed-name search answers on its own with at least this many; with fewer, the older
+    // tiers are tried as well and the fuller answer wins.
+    private const int TypedTierIsEnough = 5;
+
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
         if (!db.DatabaseFileExists) return false;
@@ -112,8 +126,21 @@ public sealed class MarketplaceRepository(
             }
             else
             {
+                // 0) The typed name, word for word. A short name ("Garmin Fenix 6 Pro") is asked
+                // for exactly as typed - every word including the one-character ones and "pro",
+                // in whichever spelling a seller used - before the tiers below, which search on
+                // pieces of it and were answering with other variants. See TypedQuery.
+                var typed = TypedQuery.From(target);
+                (string Tier, string Query, IReadOnlyList<MarketplaceComparableResult> Results)? typedHit = null;
+                if (typed is not null && !string.IsNullOrWhiteSpace(request.Keywords))
+                {
+                    var results = await SearchAsync(request.Keywords, target, strict: true, filters, limit, connection, ct, typed);
+                    if (results.Count > 0) typedHit = ("typed name", request.Keywords, results);
+                    if (results.Count >= TypedTierIsEnough) hit = typedHit;
+                }
+
                 // 1) Exact Part Number — the single most specific identifier a product can have.
-                if (!string.IsNullOrWhiteSpace(request.PartNumber))
+                if (hit is null && !string.IsNullOrWhiteSpace(request.PartNumber))
                 {
                     var results = await SearchAsync(request.PartNumber, target, strict: true, filters, limit, connection, ct);
                     if (results.Count > 0) hit = ("part number", request.PartNumber, results);
@@ -146,6 +173,10 @@ public sealed class MarketplaceRepository(
                     var results = await SearchAsync(request.Keywords, target, strict: false, filters, limit, connection, ct);
                     if (results.Count > 0) hit = ("keyword", request.Keywords, results);
                 }
+
+                // A thin typed-name answer still beats a thinner one from the tiers below.
+                if (typedHit is not null && (hit is null || typedHit.Value.Results.Count >= hit.Value.Results.Count))
+                    hit = typedHit;
             }
         }
 
@@ -209,26 +240,47 @@ public sealed class MarketplaceRepository(
     // Shared-connection core — lets FindComparablesAsync run all of its lookup tiers against one
     // already-open connection instead of each tier opening its own.
     private async Task<IReadOnlyList<MarketplaceComparableResult>> SearchAsync(
-        string sqlQueryText, NormalizedProduct target, bool strict, MarketplaceSearchFilters? filters, int limit, SqliteConnection connection, CancellationToken ct)
+        string sqlQueryText, NormalizedProduct target, bool strict, MarketplaceSearchFilters? filters, int limit, SqliteConnection connection, CancellationToken ct,
+        TypedQuery? typed = null)
     {
         if (string.IsNullOrWhiteSpace(sqlQueryText)) return [];
 
         var importantWords = MarketplaceMatcher.ImportantWords(MarketplaceMatcher.Normalize(sqlQueryText));
-        if (importantWords.Count == 0) return []; // nothing but generic words — refuse to "match" on that
+        if (importantWords.Count == 0 && typed is null) return []; // nothing but generic words — refuse to "match" on that
 
         var sw = Stopwatch.StartNew();
         try
         {
-            var rows = await FetchCandidatesAsync(connection, sqlQueryText, importantWords, strict, filters, ct);
+            var rows = await FetchCandidatesAsync(connection, sqlQueryText, importantWords, strict, filters, ct, typed);
 
-            var candidates = rows.Select(BuildResult).ToList();
-            var matches = candidates.Select(c => matcher.Match(target, c)).ToList();
-            var rejected = matches.Count(m => m.Excluded);
-            var accepted = matches.Where(m => !m.Excluded)
-                .Select(m => { m.Comparable.MatchScore = m.MatchConfidence; return m.Comparable; })
-                .ToList();
+            // A whole product typed by name: a bare "case"/"cover" in a title is weighed against
+            // what the listing sold for (WholeUnitComps, below) rather than excluded on the word.
+            var wholeUnit = WholeUnitComps.Applies(target);
+            var rejected = 0;
+            var noPrice = 0;
+            var accepted = new List<MarketplaceComparableResult>();
+            foreach (var row in rows)
+            {
+                // A sale with no price is not a comparable. 0.0 rows are in the table (a price the
+                // collector could not read) and each one counted as a real $0 sale in the median.
+                if (row.Price <= 0m) { noPrice++; continue; }
+
+                // Asked for word for word, so answered word for word: the database's own matching
+                // is by prefix and substring and returns more than that.
+                if (typed is not null && typed.ExclusionFor(row.Title, everyWord: true) is not null) { rejected++; continue; }
+
+                var candidate = BuildResult(row);
+                var match = matcher.Match(target, candidate, deferAccessoryWords: wholeUnit);
+                if (match.Excluded) { rejected++; continue; }
+                candidate.MatchScore = match.MatchConfidence;
+                accepted.Add(candidate);
+                if (accepted.Count >= AcceptedEnough) break;   // rows arrive newest-first
+            }
 
             var scored = MarketplaceMatcher.DeduplicateByItemId(accepted);
+
+            var partsRemoved = 0;
+            if (wholeUnit) scored = WholeUnitComps.Filter(target, scored, out partsRemoved);
 
             if (filters?.SoldAfter is DateTime after)
                 scored = scored.Where(r => r.SoldDate is null || r.SoldDate >= after).ToList();
@@ -244,7 +296,8 @@ public sealed class MarketplaceRepository(
             sw.Stop();
             log.Add("Info", "Marketplace search executed",
                 $"Query: \"{sqlQueryText}\" ({(strict ? "strict" : "broad")}); Candidates: {rows.Count}; " +
-                $"Rejected by matcher: {rejected}; Accepted: {accepted.Count}; Returned: {final.Count}; Duration: {sw.ElapsedMilliseconds}ms");
+                $"Rejected by matcher: {rejected}; No price: {noPrice}; Accepted: {accepted.Count}; " +
+                $"Parts/accessories removed: {partsRemoved}; Returned: {final.Count}; Duration: {sw.ElapsedMilliseconds}ms");
 
             return final;
         }
@@ -274,7 +327,7 @@ public sealed class MarketplaceRepository(
 
     private static async Task<List<CandidateRow>> FetchCandidatesAsync(
         SqliteConnection connection, string queryText, List<string> importantWords,
-        bool strict, MarketplaceSearchFilters? filters, CancellationToken ct)
+        bool strict, MarketplaceSearchFilters? filters, CancellationToken ct, TypedQuery? typed = null)
     {
         using var command = connection.CreateCommand();
 
@@ -287,7 +340,25 @@ public sealed class MarketplaceRepository(
         }
 
         string matchClause;
-        if (strict)
+        if (typed is not null)
+        {
+            // One group per required word of the typed name; any spelling of it satisfies the group.
+            var groups = new List<string>();
+            var g = 0;
+            foreach (var alternatives in typed.ToLikeGroups())
+            {
+                var likes = new List<string>();
+                foreach (var alternative in alternatives)
+                {
+                    var p = $"@t{g++}";
+                    command.Parameters.AddWithValue(p, $"%{alternative}%");
+                    likes.Add($"Title LIKE {p}");
+                }
+                groups.Add("(" + string.Join(" OR ", likes) + ")");
+            }
+            matchClause = "(" + string.Join(" AND ", groups) + ")";
+        }
+        else if (strict)
         {
             command.Parameters.AddWithValue("@phrase", $"%{MarketplaceMatcher.Normalize(queryText)}%");
             matchClause = $"(Title LIKE @phrase OR ({string.Join(" AND ", wordClauses)}))";
@@ -321,7 +392,7 @@ public sealed class MarketplaceRepository(
             where.Add($"({string.Join(" OR ", clauses)})");
         }
 
-        command.Parameters.AddWithValue("@sqlLimit", SqlCandidateLimit);
+        command.Parameters.AddWithValue("@sqlLimit", typed is not null ? TypedCandidateLimit : SqlCandidateLimit);
 
         // `Title LIKE '%word%'` cannot use an index — a leading wildcard defeats the B-tree —
         // so every lookup scanned the whole table. Common words hid it (LIMIT fills early and
@@ -333,11 +404,16 @@ public sealed class MarketplaceRepository(
         // current by triggers). The same searches return in under a millisecond through it.
         // When it is absent — an older comps DB, or the hosted copy — this falls back to the
         // LIKE query unchanged, so nothing depends on the index existing.
-        if (await FtsAvailableAsync(connection, ct) && importantWords.Count > 0)
+        //
+        // NEWEST FIRST, in both branches. Without an ORDER BY the LIMIT kept the first rows the
+        // index walked, which are the OLDEST (lowest rowid) - so for any name with more matches
+        // than the limit, the pricing set was the oldest slice of the table, and the rows a live
+        // lookup had filed a second earlier (the highest rowids) were never read at all.
+        if (await FtsAvailableAsync(connection, ct) && (importantWords.Count > 0 || typed is not null))
         {
             // FTS matches whole words where LIKE matched substrings, so each word gets a
             // prefix wildcard: "s19*" still finds "S19j", which "%s19%" did.
-            var terms = string.Join(" ", importantWords
+            var terms = typed is not null ? typed.ToFtsQuery() : string.Join(" ", importantWords
                 .Select(w => "\"" + w.Replace("\"", "") + "\"*"));
             command.Parameters.AddWithValue("@fts", terms);
             var extra = where.Skip(1).ToList();   // keep price/condition filters, drop the LIKE
@@ -348,6 +424,7 @@ public sealed class MarketplaceRepository(
                 FROM {FtsTable} f
                 JOIN {ExternalMarketplaceDb.SoldListingsTable} l ON l.rowid = f.rowid
                 WHERE {FtsTable} MATCH @fts{tail}
+                ORDER BY f.rowid DESC
                 LIMIT @sqlLimit;
                 """;
         }
@@ -357,6 +434,7 @@ public sealed class MarketplaceRepository(
                 SELECT ItemId, Title, Price, Shipping, Condition, Seller, SoldDate, ItemUrl, ImageUrl, RawJson
                 FROM {ExternalMarketplaceDb.SoldListingsTable}
                 WHERE {string.Join(" AND ", where)}
+                ORDER BY rowid DESC
                 LIMIT @sqlLimit;
                 """;
         }

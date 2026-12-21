@@ -100,6 +100,7 @@ public sealed partial class ProductNormalizer(ProductIdentityExtractor identityE
             Revision = identity.Revision,
             Condition = identity.ConditionKeywords.Count > 0 ? identity.ConditionKeywords[0] : null,
             RawText = expanded,
+            OriginalText = rawText,
         };
 
         // Best-effort extras the spec asks for that ProductIdentityExtractor doesn't cover

@@ -25,8 +25,37 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
     private const int ConditionPoints = 5;
     private const int KeywordPoints = 5;
 
-    public ComparableMatch Match(NormalizedProduct target, MarketplaceComparableResult candidate)
+    /// <param name="target">The product being priced.</param>
+    /// <param name="candidate">One sold listing.</param>
+    /// <param name="deferAccessoryWords">
+    /// True only for a caller that goes on to run <see cref="WholeUnitComps.Filter"/> over the
+    /// accepted set. A bare "case" / "cover" / "accessory" in a title is then left for that filter,
+    /// which also knows what the listing sold for, instead of excluding it here on the word alone.
+    /// The word alone was excluding the product itself: every genuine "AirPods Pro ... MagSafe
+    /// Charging Case" and every "Apple Watch ... Aluminum Case ... Sport Band" has it in the title.
+    /// </param>
+    public ComparableMatch Match(
+        NormalizedProduct target, MarketplaceComparableResult candidate, bool deferAccessoryWords = false)
     {
+        // The typed name's own words first, and before the costly normalization below: most rows a
+        // title search returns for a short name are a different variant of it, and they are
+        // rejected here on a few string comparisons. See TypedQuery.
+        var typed = TypedQuery.From(target);
+        if (typed is not null)
+        {
+            var early = typed.ExclusionFor(candidate.Title);
+            if (early is null && !target.IsCompatibilityListing && typed.IsSoldForIt(candidate.Title))
+                early = "Candidate is sold FOR this item (it names it after \"for\"/\"fits\"), target is the item itself";
+            if (early is not null)
+            {
+                return new ComparableMatch
+                {
+                    Comparable = candidate, MatchConfidence = 0, Tier = MatchTier.BroadKeyword,
+                    PenaltyReasons = [], Excluded = true, ExclusionReason = early,
+                };
+            }
+        }
+
         var candidateProduct = normalizer.Normalize(candidate.Title);
         candidate.Quantity = candidateProduct.Quantity; // feeds MarketPriceEstimator's per-unit normalization
         var penalties = new List<string>();
@@ -93,6 +122,8 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
         var badCandidateKeywords = candidateProduct.NegativeKeywords
             .Where(k => k is "parts" or "broken" or "empty box" or "manual" or "compatible" or "replica" or "for repair")
             .Where(k => !(targetBroken && k is "parts" or "broken" or "for repair"))
+            // "...with manual and box" is a machine sold with its manual, not a manual.
+            .Where(k => !(k is "manual" && IsOnlyAnIncludedExtra(candidate.Title, ManualWordForms)))
             .Except(target.NegativeKeywords)
             .ToList();
         if (badCandidateKeywords.Count > 0)
@@ -115,8 +146,12 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
                             + "price is not this item's price";
 
         // Candidate is a case/cover/accessory listing but the target is the actual product.
-        if (exclusionReason is null && !target.IsAccessoryListing &&
-            candidateProduct.NegativeKeywords.Any(k => k is "case" or "cover" or "accessory"))
+        // Not when the word is an included extra ("with charging case", "w/ all accessories"),
+        // and not when the caller is about to weigh it against the sale price instead.
+        var typedWholeUnit = typed is not null && deferAccessoryWords;
+        if (exclusionReason is null && !target.IsAccessoryListing && !typedWholeUnit &&
+            candidateProduct.NegativeKeywords.Any(k => k is "case" or "cover" or "accessory") &&
+            !IsOnlyAnIncludedExtra(candidate.Title, AccessoryWordForms))
             exclusionReason = "Candidate is an accessory (case/cover), target is the main product";
 
         // ...and the same rule the other way round, which was missing and is the more expensive
@@ -242,6 +277,39 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
     // models (e.g. "S19" vs "S21" shares no token and correctly comes back false).
     private static bool HasDigit(string? s) => !string.IsNullOrEmpty(s) && s.Any(char.IsDigit);
 
+    private static readonly string[] AccessoryWordForms = ["case", "cover", "accessory", "accessories"];
+    private static readonly string[] ManualWordForms = ["manual"];
+    private static readonly HashSet<string> IncludedExtraMarkers = new(StringComparer.Ordinal)
+    {
+        "with", "w", "w/", "and", "&", "+", "plus", "includes", "include", "including", "included", "comes", "incl",
+    };
+
+    /// <summary>
+    /// True when every mention of the given words comes after "with" / "w/" / "&amp;" / "+" /
+    /// "includes" - the listing is for something else and the word is what comes with it - and the
+    /// title does not then say "... only".
+    /// </summary>
+    public static bool IsOnlyAnIncludedExtra(string? title, string[] words)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return false;
+        var raw = title.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var afterMarker = false;
+        var mentioned = false;
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var bare = raw[i].Trim(',', '.', ';', ':', '!', '(', ')', '[', ']', '*', '-', '"', '\'');
+            if (IncludedExtraMarkers.Contains(bare) || IncludedExtraMarkers.Contains(raw[i]) || raw[i].StartsWith("w/", StringComparison.Ordinal))
+                afterMarker = true;
+            var word = bare.StartsWith("w/", StringComparison.Ordinal) ? bare[2..] : bare;
+            if (!words.Contains(word)) continue;
+            mentioned = true;
+            if (!afterMarker) return false;
+            var next = i + 1 < raw.Length ? raw[i + 1].Trim(',', '.', ';', ':', '!', '(', ')', '[', ']', '*', '-') : "";
+            if (next == "only") return false;
+        }
+        return mentioned;
+    }
+
     /// <summary>
     /// "Might not run" — the one condition distinction that moves the price. Every phrase in the
     /// family (for parts, broken, untested, as-is, for repair) normalises into one of these three
@@ -360,7 +428,7 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
         ["antminer", "whatsminer", "bitmain", "avalon", "goldshell", "iceriver", "jasminer",
          "ipollo", "sealminer", "asic miner", "th/s", "gh/s", "mh/s", "ph/s"];
 
-    private static bool LooksLikeMiner(string? text) =>
+    public static bool LooksLikeMiner(string? text) =>
         !string.IsNullOrEmpty(text) && MinerContext.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase));
 
     // The rated hashrate as (number, unit), e.g. "90TH/s" -> (90,'T'), "9.05 Gh" -> (9.05,'G').

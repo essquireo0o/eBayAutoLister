@@ -34,6 +34,9 @@ public class NormalizedProduct
     // teach pendants. See ProductNormalizer.DetectCompatibilityListing.
     public bool IsCompatibilityListing { get; set; }
     public string RawText { get; set; } = "";
+    // Exactly what was typed or listed, before RawText's word-splitting ("AirPods" stays one
+    // word here and is "Air Pods" in RawText). See Services/TypedQuery.cs.
+    public string OriginalText { get; set; } = "";
 }
 
 // ── Comparable matching (see Services/ComparableMatcher.cs) ─────────────────────────────────

@@ -8959,7 +8959,9 @@ static async Task<MarketAnalysisResult> AnalyzeProductAsync(
     // returned — a cheap, pure, in-memory re-score of a small already-fetched set (<=20 rows), not
     // a new DB or API call — so this orchestration doesn't need IMarketplaceRepository's public
     // contract to expose ComparableMatch internals.
-    var matches = localComparables.Select(c => matcher.Match(target, c)).Where(m => !m.Excluded).ToList();
+    var matches = localComparables
+        .Select(c => matcher.Match(target, c, deferAccessoryWords: WholeUnitComps.Applies(target)))
+        .Where(m => !m.Excluded).ToList();
     var strongComparableCount = matches.Count(m => m.MatchConfidence >= 50);
     var exactIdentifierMatches = matches.Count(m => m.Tier == MatchTier.ExactIdentifier);
     var modelNumberMatches = matches.Count(m => m.Tier == MatchTier.ExactModel);

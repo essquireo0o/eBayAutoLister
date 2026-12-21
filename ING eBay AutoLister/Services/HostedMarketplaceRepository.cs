@@ -274,12 +274,17 @@ public sealed class HostedMarketplaceRepository(
         var candidates = await client.FetchCandidatesAsync(queryText, ct);
         if (candidates.Count == 0) return [];
 
-        var matches = candidates.Select(c => matcher.Match(target, c)).ToList();
+        // Same rules as the local repository: no priceless rows, and for a whole product typed
+        // by name the parts and accessories of it are weighed out by WholeUnitComps.
+        var wholeUnit = WholeUnitComps.Applies(target);
+        var matches = candidates.Where(c => c.SoldPrice > 0m)
+            .Select(c => matcher.Match(target, c, deferAccessoryWords: wholeUnit)).ToList();
         var accepted = matches.Where(m => !m.Excluded)
             .Select(m => { m.Comparable.MatchScore = m.MatchConfidence; return m.Comparable; })
             .ToList();
 
         var scored = MarketplaceMatcher.DeduplicateByItemId(accepted);
+        if (wholeUnit) scored = WholeUnitComps.Filter(target, scored, out _);
 
         if (filters?.SoldAfter is DateTime after)
             scored = scored.Where(r => r.SoldDate is null || r.SoldDate >= after).ToList();

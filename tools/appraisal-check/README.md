@@ -42,3 +42,32 @@ to check a few. Each item costs one live sold-comps request.
 - only 3 or 4 comparables used when the database holds hundreds (KitchenAid Artisan, PS5, Nikon D3500);
 - no price at all for an item with 138 clean sales (Le Creuset 5.5 qt dutch oven);
 - every one of these was returned from about 20 comparables, most with tier "low".
+
+## Reproducing a miss without the live site
+
+`ING eBay AutoLister.Tests/AppraisalOfflineHarness.cs` runs the real sold-comps repository, matcher and price estimator
+(wired as `/api/snap` wires them) against any copy of `Marketplace.db`, opened read-only, and writes the comparables it
+chose for each title and the price. It does nothing unless these are set:
+
+```
+ING_APPRAISAL_DB=C:\INGListing\Data\Marketplace.db
+ING_APPRAISAL_TITLES=<text file, one "title" or "title|reference price" per line>
+ING_APPRAISAL_OUT=<report file to write>
+dotnet test "ING eBay AutoLister.Tests" --filter "FullyQualifiedName~AppraisalOfflineHarness"
+```
+
+It skips the live sold lookup and the AI fallback, so it shows what the stored comps alone answer.
+
+## Causes found behind the first score (fixed on branch `appraisal/fix-1`, 2026-12-21)
+
+- The stored-comps read had no ORDER BY: it kept the 500 oldest matching rows, never the newest, and never the rows a
+  live lookup had just filed.
+- One-character words and "pro" were dropped from the search and never checked afterwards, so the 6 in "Fenix 6 Pro"
+  and the 2 in "Quest 2" were not part of the question.
+- Joined names were split before searching ("AirPods" to "Air Pods", "KitchenAid" to "Kitchen Aid"), finding only the
+  few listings spelt as two words.
+- Parts and accessories carry every word of the product's name, outnumber it, and set the median.
+- The word "case" alone excluded complete products ("AirPods Pro ... with MagSafe Charging Case").
+- Rows with a price of 0 were counted as sales.
+
+See `Services/TypedQuery.cs`, `Services/WholeUnitComps.cs` and `AppraisalWholeProductTests.cs`.
