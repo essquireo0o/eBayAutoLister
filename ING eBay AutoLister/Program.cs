@@ -265,6 +265,9 @@ PerUserData.AddUserScope(builder);
 AiQuota.AddAiQuota(builder);
 // ING Listing Engine Pro: one price, paid through PayPal, lifts the daily AI limit. Hosted only.
 Pro.AddPro(builder);
+// Snapraisal Pro: an Apple subscription, reported by RevenueCat's webhook and checked server-side.
+// Hosted only; the desktop build has no accounts to subscribe. See RevenueCat / SubscriptionStore.
+RevenueCat.AddSubscriptions(builder);
 // What every live sold-comps lookup has to get past first. The lookups run on a paid, finite,
 // non-refilling 50,000 API calls shared with the bulk collector, so an unmetered endpoint spends
 // the owner's stock of them on a stranger's say-so — and unlike the AI key, it is the owner's
@@ -880,6 +883,7 @@ Blog.MapBlog(app);
 PhoneLink.MapPhoneLink(app);
 HostedPhoneBox.Map(app);
 Pro.MapPro(app);
+RevenueCat.MapSubscriptions(app);
 
 // Stripe keys are configured via the Settings page and stored in credentials.json
 

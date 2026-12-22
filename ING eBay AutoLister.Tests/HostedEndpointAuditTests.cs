@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_fifteen_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_twenty_four_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -417,21 +417,28 @@ public class HostedEndpointAuditTests : IDisposable
         // token is minted by a signed-in seller; it can only add a photo to that one inbox.
         // The hosted Photo Box (2026-12-17): the desktop phone page's own /p/{token}/* routes (page, poll,
         // caps, zoom, preview, preview-stream, photo, video) — eight more, same token-as-credential rule.
-        Assert.Equal(23, open);
+        // The RevenueCat webhook (2026-12-22): /api/revenuecat/webhook. RevenueCat cannot sign in; the
+        // endpoint is closed by a secret Authorization header compared in constant time instead.
+        Assert.Equal(24, open);
     }
 
     /// <summary>
-    /// The CSRF check has no allow-list: every unsafe verb on every path needs the token. A path
-    /// test appearing in it is how one endpoint quietly stops being protected.
+    /// The CSRF check exempts exactly one path — the RevenueCat webhook, which verifies its own
+    /// Authorization header — and it does so by an exact match on one constant. A second path
+    /// test appearing in it, or a prefix match, is how an endpoint quietly stops being protected.
     /// </summary>
     [Fact]
-    public void The_csrf_check_exempts_no_path()
+    public void The_csrf_check_exempts_only_the_revenuecat_webhook_and_only_exactly()
     {
         var csrf = ReadSource(Path.Combine("Services", "Csrf.cs"));
         var code = string.Join('\n', csrf.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
 
-        Assert.DoesNotContain("Request.Path", code);
+        var pathTests = code.Split('\n').Where(line => line.Contains("Request.Path", StringComparison.Ordinal)).ToList();
+        Assert.Single(pathTests);
+        Assert.Contains("RevenueCat.WebhookPath", pathTests[0]);
+        Assert.Contains("string.Equals(", pathTests[0]);
         Assert.DoesNotContain("StartsWithSegments", code);
+        Assert.DoesNotContain("StartsWith(", code);
     }
 
     // ── Plumbing ─────────────────────────────────────────────────────────────────────────────

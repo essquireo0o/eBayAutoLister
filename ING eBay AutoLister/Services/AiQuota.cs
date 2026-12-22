@@ -547,9 +547,13 @@ public static class AiQuota
             var users = sp.GetService<UserStore>();
             // Pro accounts (a paid, unexpired ProStore row) are unlimited too — same hook, still counted.
             var pro = sp.GetService<ProStore>();
+            // And so are Snapraisal Pro subscribers — an Apple subscription the server heard about
+            // from RevenueCat (SubscriptionEntitlements), never a flag the app sent.
+            var subscribers = sp.GetService<SubscriptionEntitlements>();
             Func<long, bool>? unlimited =
-                (unlimitedEmails.Count > 0 && users is not null) || pro is not null
+                (unlimitedEmails.Count > 0 && users is not null) || pro is not null || subscribers is not null
                     ? id => (pro?.IsActive(id) ?? false)
+                            || (subscribers?.IsPro(id) ?? false)
                             || (users is not null && unlimitedEmails.Count > 0
                                 && users.Find(id) is { } account
                                 && unlimitedEmails.Contains(UserStore.Normalize(account.Email) ?? ""))

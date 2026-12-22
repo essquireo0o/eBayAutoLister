@@ -41,10 +41,13 @@ namespace ING_eBay_AutoLister.Services;
 /// token, and a request with the right <c>Origin</c> still needs it too.
 /// </para>
 /// <para>
-/// It applies to every unsafe method on every path, with no allow-list. There is nothing to put on
-/// one — this deployment has no webhook and no machine caller; all 92 <c>MapPost</c> and 5
-/// <c>MapDelete</c> endpoints are the app's own pages talking to their own server. If a webhook is
-/// ever added it will have to be exempted here explicitly and carry its own signature check, and
+/// It applies to every unsafe method on every path, with exactly one exception, made on purpose:
+/// <see cref="IsMachineCaller"/> lets the RevenueCat webhook through without a token. That caller
+/// is RevenueCat's server, which has no page to have read a cookie from, and the endpoint carries
+/// its own check instead — a secret Authorization header compared in constant time, and no use of
+/// the session cookie at all, so there is nothing ambient for another site to ride on. Every other
+/// <c>MapPost</c> and <c>MapDelete</c> is the app's own pages talking to their own server. A second
+/// machine caller has to be added to that one method explicitly, with its own verification, and
 /// having to come and do that on purpose is the point.
 /// </para>
 /// </remarks>
@@ -118,7 +121,7 @@ public static class Csrf
 
             context.Items[ItemsKey] = token;
 
-            if (!SafeMethods.Contains(context.Request.Method) && !IsPermitted(context, token))
+            if (!SafeMethods.Contains(context.Request.Method) && !IsMachineCaller(context) && !IsPermitted(context, token))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 context.Response.Headers[RequiredHeader] = "token";
@@ -132,6 +135,15 @@ public static class Csrf
             await next(context);
         });
     }
+
+    /// <summary>
+    /// The single exemption: a POST to exactly <see cref="RevenueCat.WebhookPath"/>. An exact match
+    /// on one constant, never a prefix, so nothing mapped beside or beneath it inherits the pass.
+    /// The endpoint behind it verifies its own Authorization header before it reads the body.
+    /// </summary>
+    public static bool IsMachineCaller(HttpContext context) =>
+        HttpMethods.IsPost(context.Request.Method)
+        && string.Equals(context.Request.Path.Value, RevenueCat.WebhookPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The two checks, both of which an unsafe request has to pass. Public so a test can drive it

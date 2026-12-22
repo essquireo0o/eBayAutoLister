@@ -286,6 +286,8 @@ public sealed class LiveCompsBudget
     private readonly UserScope _scope;
     private readonly int _dailyLimit;
     private readonly Func<DateTimeOffset> _now;
+    private readonly Func<long, bool>? _pro;
+    private readonly int _proDailyLimit;
 
     /// <summary>
     /// How long an answer about a model stands before it is worth paying to ask again.
@@ -306,9 +308,14 @@ public sealed class LiveCompsBudget
     /// <param name="dailyLimit">Lookups per account per UTC day. Zero or less means uncapped.</param>
     /// <param name="enabled">The kill switch. False turns live lookups off entirely.</param>
     /// <param name="clock">The current time, injectable so a test can cross midnight without waiting.</param>
+    /// <param name="pro">Whether an account is a paying Pro subscriber. Answered per call.</param>
+    /// <param name="proDailyLimit">The cap a Pro account gets instead. Never below <paramref name="dailyLimit"/>.</param>
     public LiveCompsBudget(LiveCompsUsageStore? usage, UserScope scope, int dailyLimit,
-                           bool enabled = true, Func<DateTimeOffset>? clock = null)
+                           bool enabled = true, Func<DateTimeOffset>? clock = null,
+                           Func<long, bool>? pro = null, int proDailyLimit = 0)
     {
+        _pro           = pro;
+        _proDailyLimit = Math.Max(proDailyLimit, dailyLimit);
         _usage      = usage;
         _scope      = scope;
         _dailyLimit = dailyLimit;
@@ -322,8 +329,18 @@ public sealed class LiveCompsBudget
     /// <summary>True when a per-account daily cap is actually being applied.</summary>
     public bool Enforced => Enabled && _dailyLimit > 0;
 
-    /// <summary>The cap, for the sentence a refused seller reads.</summary>
-    public int DailyLimit => _dailyLimit;
+    /// <summary>The cap for whoever is asking, for the sentence a refused seller reads.</summary>
+    public int DailyLimit => LimitFor(_scope.OwnerId);
+
+    /// <summary>
+    /// The cap that applies to one account: the Pro cap for a paying subscriber, the ordinary one
+    /// for everybody else. Still a cap either way — the lookups are a paid, finite pool, so Pro
+    /// raises the ceiling rather than removing it.
+    /// </summary>
+    private int LimitFor(long? userId) =>
+        userId is { } id && _pro is not null && _proDailyLimit > _dailyLimit && _pro(id)
+            ? _proDailyLimit
+            : _dailyLimit;
 
     /// <summary>Now, through the injected clock — so callers stamp their rows with the same time.</summary>
     public DateTimeOffset Now => _now();
@@ -335,15 +352,16 @@ public sealed class LiveCompsBudget
         if (!Enforced)
             return new LiveCompsAllowance { Enforced = false, Allowed = Enabled, ResetsAt = LiveCompsUsageStore.ResetAfter(now) };
 
-        var used = _scope.OwnerId is { } userId ? _usage!.Used(userId, LiveCompsUsageStore.DayOf(now)) : 0;
+        var used  = _scope.OwnerId is { } userId ? _usage!.Used(userId, LiveCompsUsageStore.DayOf(now)) : 0;
+        var limit = LimitFor(_scope.OwnerId);
 
         return new LiveCompsAllowance
         {
             Enforced = true,
-            Limit    = _dailyLimit,
+            Limit    = limit,
             Used     = used,
             ResetsAt = LiveCompsUsageStore.ResetAfter(now),
-            Allowed  = used < _dailyLimit,
+            Allowed  = used < limit,
         };
     }
 
@@ -385,13 +403,14 @@ public sealed class LiveCompsBudget
                 ResetsAt = LiveCompsUsageStore.ResetAfter(now),
             };
 
-        var day  = LiveCompsUsageStore.DayOf(now);
-        var used = _usage!.TryConsume(userId, day, _dailyLimit, now);
+        var day   = LiveCompsUsageStore.DayOf(now);
+        var limit = LimitFor(userId);
+        var used  = _usage!.TryConsume(userId, day, limit, now);
 
         return new LiveCompsAllowance
         {
             Enforced = true,
-            Limit    = _dailyLimit,
+            Limit    = limit,
             Used     = used ?? _usage.Used(userId, day),
             Allowed  = used is not null,
             ResetsAt = LiveCompsUsageStore.ResetAfter(now),
@@ -428,6 +447,25 @@ public static class LiveComps
     /// years rather than a weekend.
     /// </summary>
     public const int DefaultDailyLimit = 10;
+
+    /// <summary>Live lookups per PRO account per UTC day. <c>LiveComps__ProDailyLookupLimit</c> in an environment.</summary>
+    public const string ProDailyLimitSetting = "LiveComps:ProDailyLookupLimit";
+
+    /// <summary>How many times the ordinary cap a Pro account gets when nothing is configured.</summary>
+    public const int DefaultProMultiplier = 3;
+
+    /// <summary>
+    /// The Pro cap: the configured number, or <see cref="DefaultProMultiplier"/> times the ordinary
+    /// cap. Never lower than the ordinary cap — paying must not make the allowance smaller.
+    /// </summary>
+    public static int ProLimitFrom(IConfiguration configuration, int dailyLimit)
+    {
+        var configured = int.TryParse(configuration[ProDailyLimitSetting], System.Globalization.NumberStyles.Integer,
+                                      System.Globalization.CultureInfo.InvariantCulture, out var limit) && limit > 0
+            ? limit
+            : dailyLimit * DefaultProMultiplier;
+        return Math.Max(configured, dailyLimit);
+    }
 
     /// <summary>The configured cap, or <see cref="DefaultDailyLimit"/> when nothing usable is set.</summary>
     /// <remarks>
@@ -467,6 +505,10 @@ public static class LiveComps
         builder.Services.AddSingleton(sp => new LiveCompsBudget(
             sp.GetRequiredService<LiveCompsUsageStore>(),
             sp.GetRequiredService<UserScope>(),
-            limit));
+            limit,
+            // Snapraisal Pro raises the per-account cap. GetService: the desktop build registers no
+            // subscriptions, so there the hook is null and the cap is the one it always was.
+            pro: sp.GetService<SubscriptionEntitlements>() is { } subscribers ? subscribers.IsPro : null,
+            proDailyLimit: ProLimitFrom(builder.Configuration, limit)));
     }
 }
