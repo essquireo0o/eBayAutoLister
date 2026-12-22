@@ -88,8 +88,8 @@ public sealed class AmazonListingSubmitService(
                 "Choose a SKU you are not already using. This app will not invent one — a submission replaces " +
                 "whatever is at that SKU."), AmazonSubmissionState.Blocked)!;
 
-        var fill = await AmazonListingFillEndpoints.BuildAsync(
-            request.Draft ?? new AmazonFillRequest(), productTypes, amazon, cancellationToken);
+        // The same fill the product form showed the seller, built by the same call.
+        var fill = await AmazonProductForm.BuildAsync(request, productTypes, amazon, cancellationToken);
 
         if (!fill.CanSubmit)
         {

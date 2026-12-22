@@ -9863,6 +9863,7 @@ AmazonListingFillEndpoints.Map(app);
 // because on Amazon it is a separate question asked minutes later — what became of either. A
 // submission that came back 200 ACCEPTED is queued, not published. See AmazonSubmissionWords.
 AmazonSubmitEndpoints.Map(app);
+AmazonProductForm.Map(app);   // a new catalogue product as a short form, for the phone
 
 // May this user list on Amazon at all (the phone app asks before showing the button), the owner's
 // agreement that a submission may create a real listing, and the read-only search that finds the

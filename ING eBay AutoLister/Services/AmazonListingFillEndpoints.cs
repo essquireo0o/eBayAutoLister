@@ -63,9 +63,10 @@ public static class AmazonListingFillEndpoints
     /// </remarks>
     public static async Task<AmazonListingFill> BuildAsync(
         AmazonFillRequest request, AmazonProductTypeService productTypes,
-        AmazonService amazon, CancellationToken cancellationToken)
+        AmazonService amazon, CancellationToken cancellationToken, bool deferPhotos = false)
     {
         var marketplaceId = amazon.Options.MarketplaceId;
+        var options = new AmazonFillOptions { Omit = request.OmitAttributes ?? [], DeferPhotos = deferPhotos };
 
         if (!string.IsNullOrWhiteSpace(request.ProductType))
         {
@@ -74,7 +75,7 @@ public static class AmazonListingFillEndpoints
                 AmazonDefinitionsApi.DefaultLocale, cancellationToken);
 
             return AmazonListingMapper.Map(
-                request, named, marketplaceId, sellerAnswers: request.SellerAttributes);
+                request, named, marketplaceId, sellerAnswers: request.SellerAttributes, options: options);
         }
 
         var query = string.IsNullOrWhiteSpace(request.Query) ? request.Title ?? "" : request.Query;
@@ -98,7 +99,7 @@ public static class AmazonListingFillEndpoints
             };
 
         return AmazonListingMapper.Map(
-            request, answer.Definition, marketplaceId, answer.SandboxNotice, request.SellerAttributes);
+            request, answer.Definition, marketplaceId, answer.SandboxNotice, request.SellerAttributes, options);
     }
 
     /// <summary>

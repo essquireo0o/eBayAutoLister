@@ -57,6 +57,9 @@ public class AmazonOwnerGateTests
     [InlineData("GET",  "/api/amazon/listing-state/report?sku=ING-TEST-001")]
     [InlineData("POST", "/api/amazon/listing-fill")]
     [InlineData("POST", "/api/amazon/listing-fill/report")]
+    [InlineData("POST", "/api/amazon/product-form")]
+    [InlineData("GET",  "/api/amazon/product-form/types?title=Sony+WH-1000XM4")]
+    [InlineData("GET",  "/api/amazon/product-form/types?query=headphones")]
     [InlineData("POST", "/api/amazon/consent")]
     [InlineData("GET",  "/api/amazon/restrictions?asin=B08N5WRWNW&condition=new_new")]
     [InlineData("GET",  "/api/amazon/fees?asin=B08N5WRWNW&price=549.99")]
@@ -384,6 +387,7 @@ public class AmazonOwnerGateTests
             AmazonConnectPage.Map(app);
             AmazonSubmitEndpoints.Map(app);
             AmazonListingFillEndpoints.Map(app);
+            AmazonProductForm.Map(app);
             AmazonAccessEndpoints.Map(app);
             AmazonCatalogEndpoints.Map(app);
             AmazonSellabilityEndpoints.Map(app);

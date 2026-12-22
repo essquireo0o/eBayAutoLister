@@ -66,6 +66,33 @@ public class AmazonFillRequest : ListingData
     /// </para>
     /// </remarks>
     public Dictionary<string, string> SellerAttributes { get; set; } = [];
+
+    /// <summary>
+    /// Optional attributes the seller chose to leave off, by Amazon's schema property name.
+    /// </summary>
+    /// <remarks>
+    /// The way out when the draft says something Amazon will not take for an attribute Amazon does not
+    /// require — an Item Specific outside a closed list blocks the listing, and the seller may have no
+    /// word of Amazon's that fits. Honoured only for attributes that are not required in any way: a
+    /// required one cannot be waved through by naming it here.
+    /// </remarks>
+    public List<string> OmitAttributes { get; set; } = [];
+}
+
+/// <summary>What a caller may ask of one fill beyond the draft itself.</summary>
+public sealed class AmazonFillOptions
+{
+    /// <summary>Optional attributes to leave off. See <see cref="AmazonFillRequest.OmitAttributes"/>.</summary>
+    public IReadOnlyCollection<string> Omit { get; init; } = [];
+
+    /// <summary>
+    /// True when product photos travel separately, after this submission.
+    /// </summary>
+    /// <remarks>
+    /// An image locator with nothing to fill it is then <see cref="AmazonFillState.Deferred"/> rather
+    /// than missing. Nothing is put in its place: the attribute stays out of the payload.
+    /// </remarks>
+    public bool DeferPhotos { get; init; }
 }
 
 /// <summary>
@@ -151,6 +178,13 @@ public sealed class AmazonFilledAttribute
     /// </summary>
     public JsonNode? Payload { get; set; }
 
+    /// <summary>
+    /// The schema attribute this was filled against, for a screen that has to offer the right control
+    /// (its sub-fields, its length limit, how many values it takes). Never serialised.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public AmazonAttribute? Schema { get; set; }
+
     /// <summary>True when a value was found, accepted, and is in the payload.</summary>
     public bool IsFilled => State == AmazonFillState.Filled;
 
@@ -191,6 +225,11 @@ public static class AmazonFillState
 
     /// <summary>A value was found and exceeds Amazon's length limit for a field that cannot be cut.</summary>
     public const string TooLong = "too_long";
+
+    /// <summary>
+    /// A product photo that is sent separately, after this submission. Not filled and not blocking.
+    /// </summary>
+    public const string Deferred = "deferred";
 }
 
 /// <summary>
