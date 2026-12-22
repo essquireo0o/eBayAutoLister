@@ -33,7 +33,7 @@ public static class AmazonListingFillEndpoints
         {
             var fill = await BuildAsync(request, productTypes, amazon, cancellationToken);
             return Results.Ok(Describe(fill));
-        });
+        }).AmazonOwnerOnly();
 
         app.MapPost(ReportPath, async (
             AmazonFillRequest request, AmazonProductTypeService productTypes,
@@ -41,7 +41,7 @@ public static class AmazonListingFillEndpoints
         {
             var fill = await BuildAsync(request, productTypes, amazon, cancellationToken);
             return Results.Text(AmazonListingFillReport.Describe(fill), "text/plain");
-        });
+        }).AmazonOwnerOnly(AmazonAccess.Reply.Text);
     }
 
     /// <summary>

@@ -54,7 +54,45 @@ public sealed class AmazonOptions
     /// account, or empty. Read by <see cref="AmazonSubmitGuard"/>, which refuses production
     /// outright without it — see there for why the flag alone is not enough.
     /// </summary>
-    public string ProductionConsentAt { get; init; } = "";
+    /// <remarks>
+    /// Read through <see cref="LiveConsent"/> when one is supplied, so an agreement given (or
+    /// withdrawn) while the process is running is what the guard sees on the very next submission.
+    /// Everything else on this object is still fixed at startup; this one value is not, because a
+    /// withdrawal that waited for a restart would be a withdrawal the app went on ignoring.
+    /// </remarks>
+    public string ProductionConsentAt
+    {
+        get => (LiveConsent is null ? _consentAtStartup : LiveConsent()) ?? "";
+        init => _consentAtStartup = value ?? "";
+    }
+
+    private readonly string _consentAtStartup = "";
+
+    /// <summary>
+    /// Where the agreement is read from at the moment it is asked about. Null on an options object
+    /// built by hand or from configuration alone, which then answers with the value it was given.
+    /// See <see cref="AmazonAccess.AddAmazon"/> for the two sources a running app uses.
+    /// </summary>
+    public Func<string>? LiveConsent { get; init; }
+
+    /// <summary>The same options, with the agreement read live from <paramref name="consent"/>.</summary>
+    public AmazonOptions WithLiveConsent(Func<string> consent)
+    {
+        ArgumentNullException.ThrowIfNull(consent);
+
+        return new AmazonOptions
+        {
+            ClientId      = ClientId,
+            ClientSecret  = ClientSecret,
+            RefreshToken  = RefreshToken,
+            MarketplaceId = MarketplaceId,
+            SellerId      = SellerId,
+            Sandbox       = Sandbox,
+            Region        = Region,
+            ProductionConsentAt = _consentAtStartup,
+            LiveConsent   = consent,
+        };
+    }
 
     /// <summary>
     /// Which Amazon this build talks to. <b>Sandbox unless something explicitly says otherwise.</b>

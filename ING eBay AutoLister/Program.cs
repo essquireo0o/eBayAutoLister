@@ -292,10 +292,13 @@ builder.Services.AddSingleton<EbayService>();
 // The Amazon half. Read from configuration at startup like the eBay registration above, and
 // SANDBOX unless something explicitly says otherwise — a wrong sandbox flag lists nothing, a wrong
 // production flag publishes to a real Selling Partner account. See AmazonOptions.
-builder.Services.AddSingleton(sp => AmazonOptions.FromCredentials(
-    sp.GetRequiredService<CredentialsStore>().Get(), builder.Configuration));
+// On the hosted build the options come from configuration alone (never from a user's row), the
+// write routes answer only Credentials__AmazonOwnerUserId, and the production agreement lives in the
+// deployment's own database where it can change without a restart. See AmazonAccess.AddAmazon.
+AmazonAccess.AddAmazon(builder);
 builder.Services.AddSingleton<AmazonService>();
 builder.Services.AddSingleton<AmazonPriceService>();   // read-only: what an item is asking on Amazon right now
+builder.Services.AddSingleton<AmazonCatalogService>(); // read-only: which Amazon product is this
 // What Amazon requires per product type. The schema cache is a singleton because it owns a folder
 // and serialises writes to it; the service is one because the cache is. See AmazonSchemaCache.
 builder.Services.AddSingleton<AmazonSchemaCache>();
@@ -1121,8 +1124,12 @@ app.MapGet("/api/setup/fields", (CredentialsStore store) =>
 
 // A partial save: the body carries only the fields the screen that posted it owns, and anything
 // absent is left as it was (see CredentialsPatch).
-app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, OnboardingStore onboarding) =>
+app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, OnboardingStore onboarding, HttpContext http) =>
 {
+    // Hosted only: the Amazon fields are not a user's to save. Refused for everybody but the owner,
+    // and for the owner the production tick is recorded server-side instead. See AmazonAccess.
+    if (AmazonAccess.OnSetupSave(body, http) is { } notYourAmazonAccount) return notYourAmazonAccount;
+
     store.Save(body);
 
     // A new key makes the last verdict a statement about a key that is no longer here. Forgetting
@@ -9854,6 +9861,12 @@ AmazonListingFillEndpoints.Map(app);
 // because on Amazon it is a separate question asked minutes later — what became of either. A
 // submission that came back 200 ACCEPTED is queued, not published. See AmazonSubmissionWords.
 AmazonSubmitEndpoints.Map(app);
+
+// May this user list on Amazon at all (the phone app asks before showing the button), the owner's
+// agreement that a submission may create a real listing, and the read-only search that finds the
+// ASIN an offer attaches to. See AmazonAccess and AmazonCatalogSearch.
+AmazonAccessEndpoints.Map(app);
+AmazonCatalogEndpoints.Map(app);
 #if !HOSTED
 AutoBuyEndpoints.Map(app);   // desktop only — see the Auto-Buy DI block for why
 #endif

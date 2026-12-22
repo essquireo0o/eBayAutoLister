@@ -31,32 +31,39 @@ public static class AmazonSubmitEndpoints
 
     public static void Map(WebApplication app)
     {
+        // Every route here acts on, or reads from, one seller account. On the hosted build that is
+        // the owner's and nobody else's — see AmazonAccess.
         // (a) An offer on a product Amazon's catalogue already has. The common case.
         app.MapPost(OfferPath, async (
             AmazonOfferRequest request, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await submit.SubmitOfferAsync(request, cancellationToken))));
+            Results.Ok(Describe(await submit.SubmitOfferAsync(request, cancellationToken))))
+            .AmazonOwnerOnly();
 
         app.MapPost(OfferReportPath, async (
             AmazonOfferRequest request, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
             Results.Text(
                 AmazonSubmissionReport.Describe(await submit.SubmitOfferAsync(request, cancellationToken)),
-                "text/plain"));
+                "text/plain"))
+            .AmazonOwnerOnly(AmazonAccess.Reply.Text);
 
         // (b) A whole new catalogue product, from the draft the AI wrote.
         app.MapPost(ProductPath, async (
             AmazonProductSubmitRequest request, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await submit.SubmitProductAsync(request, cancellationToken))));
+            Results.Ok(Describe(await submit.SubmitProductAsync(request, cancellationToken))))
+            .AmazonOwnerOnly();
 
         // What became of it. The only call that can answer "did it work?".
         app.MapGet(StatePath, async (
             string? sku, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await submit.GetStateAsync(sku ?? "", cancellationToken))));
+            Results.Ok(Describe(await submit.GetStateAsync(sku ?? "", cancellationToken))))
+            .AmazonOwnerOnly();
 
         app.MapGet(StateReportPath, async (
             string? sku, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
             Results.Text(
                 AmazonSubmissionReport.Describe(await submit.GetStateAsync(sku ?? "", cancellationToken)),
-                "text/plain"));
+                "text/plain"))
+            .AmazonOwnerOnly(AmazonAccess.Reply.Text);
     }
 
     /// <summary>

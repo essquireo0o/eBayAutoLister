@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
 namespace ING_eBay_AutoLister.Services;
 
 /// <summary>
@@ -27,8 +30,17 @@ public static class AmazonConnectPage
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        app.MapGet("/amazon", (CredentialsStore store, AmazonOptions options) =>
-            Results.Content(Html(store.GetPublicFields(), options), "text/html; charset=utf-8"));
+        app.MapGet("/amazon", (HttpContext context, CredentialsStore store, AmazonOptions options) =>
+        {
+            var saved = store.GetPublicFields();
+
+            // On the hosted build the agreement is the deployment's, not a field in the caller's own
+            // row, so the tick box shows what the guard will actually read. See ServerAmazonConsent.
+            if (AmazonAccess.Options(context.RequestServices).Hosted)
+                saved.AmazonProductionConsentAt = options.ProductionConsentAt;
+
+            return Results.Content(Html(saved, options), "text/html; charset=utf-8");
+        }).AmazonOwnerOnly(AmazonAccess.Reply.Html);
     }
 
     private static string Html(PublicFields saved, AmazonOptions live)
