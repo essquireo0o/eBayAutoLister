@@ -256,6 +256,9 @@ public static class AmazonOfferPayload
     /// <summary>Merchant-fulfilled: the seller ships it themselves.</summary>
     public const string SellerFulfilled = "DEFAULT";
 
+    /// <summary>The audience of an ordinary consumer offer, as opposed to a business (B2B) price.</summary>
+    public const string ConsumerAudience = "ALL";
+
     /// <summary>The currency of amazon.com. A property of the marketplace, not of the seller.</summary>
     public const string DefaultCurrency = "USD";
 
@@ -348,6 +351,11 @@ public static class AmazonOfferPayload
             {
                 new JsonObject
                 {
+                    // Who the price is for. ALL is the ordinary consumer offer, and it is stated
+                    // because Amazon's own offer-only example states it: the same attribute also
+                    // carries business (B2B) prices, and an entry that does not say which it is
+                    // leaves Amazon to decide.
+                    ["audience"] = ConsumerAudience,
                     ["currency"] = currency,
                     ["marketplace_id"] = market,
                     ["our_price"] = new JsonArray
