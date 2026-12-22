@@ -312,6 +312,7 @@ builder.Services.AddSingleton<ImageGenerationService>();
 builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton<PhotoLibrary>();
 if (HostedAuth.IsHostedBuild) builder.Services.AddSingleton(new SnapWorthCaptures(dataDir));
+if (HostedAuth.IsHostedBuild) builder.Services.AddSingleton<AccountDeletion>();
 builder.Services.AddSingleton<PhotoEnhancer>();
 // The seller's phone as the photo-box camera, with the shutter still on this screen.
 // Its own listener on its own port — see PhoneCapture for why it is not a route here.
