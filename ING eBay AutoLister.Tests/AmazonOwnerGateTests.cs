@@ -58,6 +58,8 @@ public class AmazonOwnerGateTests
     [InlineData("POST", "/api/amazon/listing-fill")]
     [InlineData("POST", "/api/amazon/listing-fill/report")]
     [InlineData("POST", "/api/amazon/consent")]
+    [InlineData("GET",  "/api/amazon/restrictions?asin=B08N5WRWNW&condition=new_new")]
+    [InlineData("GET",  "/api/amazon/fees?asin=B08N5WRWNW&price=549.99")]
     [InlineData("GET",  "/amazon")]
     public async Task Every_seller_private_route_refuses_a_non_owner(string method, string path)
     {
@@ -155,6 +157,51 @@ public class AmazonOwnerGateTests
         Assert.Equal("ok", answer.GetProperty("status").GetString());
         Assert.Equal("B0863TXGM3", answer.GetProperty("matches")[0].GetProperty("asin").GetString());
         Assert.All(server.Amazon.Requests, r => Assert.Equal(HttpMethod.Get, r.Method));
+    }
+
+    [Theory]
+    [InlineData("/api/amazon/restrictions?asin=B08N5WRWNW&condition=new_new")]
+    [InlineData("/api/amazon/fees?asin=B08N5WRWNW&price=549.99")]
+    public async Task Restrictions_and_fees_tell_a_non_owner_nothing_and_ask_Amazon_nothing(string path)
+    {
+        await using var server = await GateServer.StartAsync(owner: true, consented: true, """{"restrictions":[]}""");
+        using var stranger = await server.SignInAsync(OtherEmail);
+
+        var answer = await stranger.GetFromJsonAsync<JsonElement>(path);
+
+        Assert.Equal("not_your_amazon_account", answer.GetProperty("state").GetString());
+        Assert.Equal("not_owner", answer.GetProperty("code").GetString());
+        Assert.False(answer.TryGetProperty("allowed", out _));
+        Assert.False(answer.TryGetProperty("takeHome", out _));
+        Assert.Empty(server.Amazon.Requests);
+
+        using var anonymous = server.NewClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(path)).StatusCode);
+        Assert.Empty(server.Amazon.Requests);
+    }
+
+    [Fact]
+    public async Task The_owner_is_answered_on_restrictions_and_fees_before_agreeing_to_anything()
+    {
+        // Both are reads, so the production agreement is not needed for them.
+        await using var server = await GateServer.StartAsync(owner: true, consented: false,
+            """{"restrictions":[]}""",
+            """{"payload":{"FeesEstimateResult":{"Status":"Success","FeesEstimate":{"TimeOfFeesEstimation":"2026-12-22T21:15:02.000Z","TotalFeesEstimate":{"CurrencyCode":"USD","Amount":82.50},"FeeDetailList":[{"FeeType":"ReferralFee","FeeAmount":{"CurrencyCode":"USD","Amount":82.50},"FinalFee":{"CurrencyCode":"USD","Amount":82.50}}]}}}}""");
+        using var owner = await server.SignInAsync(OwnerEmail);
+
+        var allowed = await owner.GetFromJsonAsync<JsonElement>("/api/amazon/restrictions?asin=B08N5WRWNW&condition=new_new");
+        Assert.Equal("ok", allowed.GetProperty("status").GetString());
+        Assert.True(allowed.GetProperty("allowed").GetBoolean());
+
+        var fees = await owner.GetFromJsonAsync<JsonElement>("/api/amazon/fees?asin=B08N5WRWNW&price=549.99");
+        Assert.Equal("ok", fees.GetProperty("status").GetString());
+        Assert.Equal(82.50m, fees.GetProperty("totalFees").GetDecimal());
+        Assert.Equal(467.49m, fees.GetProperty("takeHome").GetDecimal());
+
+        Assert.Equal([HttpMethod.Get, HttpMethod.Post], server.Amazon.Requests.Select(r => r.Method));
+        Assert.Contains("/listings/2021-08-01/restrictions", server.Amazon.Requests[0].Url, StringComparison.Ordinal);
+        Assert.EndsWith("/products/fees/v0/items/B08N5WRWNW/feesEstimate", server.Amazon.Requests[1].Url, StringComparison.Ordinal);
+        Assert.Equal("", server.Consent.At);
     }
 
     [Fact]
@@ -324,6 +371,7 @@ public class AmazonOwnerGateTests
             AmazonAccess.AddAmazon(builder, hosted: true);
             builder.Services.AddSingleton<AmazonService>();
             builder.Services.AddSingleton<AmazonCatalogService>();
+            builder.Services.AddSingleton<AmazonSellabilityService>();
             builder.Services.AddSingleton(new AmazonSchemaCache(Path.Combine(root, "schemas")));
             builder.Services.AddSingleton<AmazonProductTypeService>();
             builder.Services.AddSingleton<AmazonListingSubmitService>();
@@ -338,6 +386,7 @@ public class AmazonOwnerGateTests
             AmazonListingFillEndpoints.Map(app);
             AmazonAccessEndpoints.Map(app);
             AmazonCatalogEndpoints.Map(app);
+            AmazonSellabilityEndpoints.Map(app);
 
             // Shaped like the real /api/setup/save: the same first line, then the same store.
             app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, HttpContext http) =>

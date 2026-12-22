@@ -299,6 +299,7 @@ AmazonAccess.AddAmazon(builder);
 builder.Services.AddSingleton<AmazonService>();
 builder.Services.AddSingleton<AmazonPriceService>();   // read-only: what an item is asking on Amazon right now
 builder.Services.AddSingleton<AmazonCatalogService>(); // read-only: which Amazon product is this
+builder.Services.AddSingleton<AmazonSellabilityService>(); // read-only: may I sell it, and what are the fees
 // What Amazon requires per product type. The schema cache is a singleton because it owns a folder
 // and serialises writes to it; the service is one because the cache is. See AmazonSchemaCache.
 builder.Services.AddSingleton<AmazonSchemaCache>();
@@ -9867,6 +9868,7 @@ AmazonSubmitEndpoints.Map(app);
 // ASIN an offer attaches to. See AmazonAccess and AmazonCatalogSearch.
 AmazonAccessEndpoints.Map(app);
 AmazonCatalogEndpoints.Map(app);
+AmazonSellabilityEndpoints.Map(app); // owner-only reads: listing restrictions and the fee estimate
 #if !HOSTED
 AutoBuyEndpoints.Map(app);   // desktop only — see the Auto-Buy DI block for why
 #endif
