@@ -6,6 +6,13 @@
 # so a later session can find them rather than rotating them by accident. Rotating
 # CREDENTIALS_ENCRYPTION_KEY makes every stored eBay connection unreadable (HOSTING.md section 5).
 
+#
+# WARNING (2026-12-22): this file REPLACES the server's whole .env, and the live one has drifted
+# from it. The server holds keys this script does not emit (Credentials__CompsApiKey, the six
+# Credentials__Amazon* values, Ai__UnlimitedAccounts) and this script still emits the retired
+# Credentials__MarketCompsApi* pair. Pushing its output as-is would remove live settings. To add
+# only the RevenueCat keys to the existing file, use deploy-add-revenuecat-env.ps1 instead.
+
 $ErrorActionPreference = 'Stop'
 
 $webCredPath = "C:\Users\nsquires\.claude\projects\C--Users-nsquires-source-repos-ING-eBay-AutoLister\web-credentials.json"
@@ -43,6 +50,19 @@ $gmailPass = ([string]$web.gmail.app_password) -replace '\s', ''
 $notifyTo  = 'ns@ingmining.com'
 if ([string]::IsNullOrWhiteSpace($gmailUser)) { throw "No gmail.login in $webCredPath" }
 if ([string]::IsNullOrWhiteSpace($gmailPass)) { throw "No gmail.app_password in $webCredPath" }
+
+# Snapraisal Pro (Apple subscriptions through RevenueCat). Two server-side secrets:
+#   secret_key   — RevenueCat's V2 secret API key, for the server's own read of a customer's
+#                  entitlement (the REST backstop behind the webhook). Optional: without it the
+#                  webhook stands alone.
+#   webhook_auth — the exact Authorization header value RevenueCat's dashboard is told to send to
+#                  https://app.inglisting.com/api/revenuecat/webhook. Without it the app refuses
+#                  every webhook call and no subscription is ever recorded.
+# The public SDK key (public_sdk_ios) is the phone's and is deliberately not sent to the server.
+$revenueCatSecret  = [string]$web.revenuecat.secret_key
+$revenueCatWebhook = [string]$web.revenuecat.webhook_auth
+if ([string]::IsNullOrWhiteSpace($revenueCatWebhook)) { throw "No revenuecat.webhook_auth in $webCredPath" }
+if ([string]::IsNullOrWhiteSpace($revenueCatSecret))  { throw "No revenuecat.secret_key in $webCredPath" }
 
 # The eBay APPLICATION's registration — the Client ID, Secret and RuName that name this software
 # on eBay's consent screen. Shared by every hosted user on purpose: a seller signing up has no eBay
@@ -161,6 +181,11 @@ $lines = @(
     "Notify__Smtp__Password=$gmailPass",
     "Notify__Smtp__From=$gmailUser",
     "Notify__Smtp__To=$notifyTo",
+    "",
+    "# Snapraisal Pro. The webhook secret is what RevenueCat must send in the Authorization header;",
+    "# the secret key lets the server ask RevenueCat directly when a webhook is late or missing.",
+    "REVENUECAT_WEBHOOK_AUTH=$revenueCatWebhook",
+    "REVENUECAT_SECRET_KEY=$revenueCatSecret",
     ""
 )
 
@@ -176,3 +201,4 @@ $tmp = Join-Path $env:TEMP "ing-listing-engine.env"
 "ebay client id length: $($ebayClientId.Length); secret length: $($ebayClientSecret.Length); dev id length: $($ebayDevId.Length)"
 "ebay runame length: $($ebayRuName.Length) - $ebayRuNameOwner"
 "signup notify: from $gmailUser -> $notifyTo (app-password length $($gmailPass.Length))"
+"revenuecat: webhook auth length $($revenueCatWebhook.Length); secret key length $($revenueCatSecret.Length)"
