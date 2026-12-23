@@ -406,11 +406,11 @@ public static class AmazonSellabilityEndpoints
     {
         app.MapGet(RestrictionsPath, async (string? asin, string? condition, AmazonSellabilityService service, CancellationToken ct) =>
             Results.Ok(Describe(await service.RestrictionsAsync(asin, condition, ct))))
-            .AmazonOwnerOnly();
+            .AmazonOwnerOnly().AmazonReadLimited(AmazonReadLimits.Restrictions);
 
         app.MapGet(FeesPath, async (string? asin, string? price, AmazonSellabilityService service, CancellationToken ct) =>
             Results.Ok(Describe(await service.FeesAsync(asin, price, ct))))
-            .AmazonOwnerOnly();
+            .AmazonOwnerOnly().AmazonReadLimited(AmazonReadLimits.Fees);
     }
 
     public static object Describe(AmazonRestrictionsAnswer answer) => new

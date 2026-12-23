@@ -300,6 +300,7 @@ builder.Services.AddSingleton<AmazonService>();
 builder.Services.AddSingleton<AmazonPriceService>();   // read-only: what an item is asking on Amazon right now
 builder.Services.AddSingleton<AmazonCatalogService>(); // read-only: which Amazon product is this
 builder.Services.AddSingleton<AmazonSellabilityService>(); // read-only: may I sell it, and what are the fees
+AmazonReadLimits.AddServices(builder.Services);            // per-user allowance on the Amazon reads, and a short shared catalogue cache
 // What Amazon requires per product type. The schema cache is a singleton because it owns a folder
 // and serialises writes to it; the service is one because the cache is. See AmazonSchemaCache.
 builder.Services.AddSingleton<AmazonSchemaCache>();

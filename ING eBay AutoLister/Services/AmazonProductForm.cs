@@ -283,7 +283,7 @@ public static class AmazonProductForm
             // Counted before the fill, which keeps only the photos Amazon can fetch.
             var offered = request.Draft?.ImageUrls?.Count(url => !string.IsNullOrWhiteSpace(url)) ?? 0;
             return Results.Ok(Describe(await BuildAsync(request, productTypes, amazon, cancellationToken), offered));
-        }).AmazonOwnerOnly();
+        }).AmazonOwnerOnly().AmazonReadLimited(AmazonReadLimits.ProductForm);
 
         // Which product type. `title` asks Amazon to recommend for a whole product title;
         // `query` searches by the seller's own words.
@@ -301,7 +301,7 @@ public static class AmazonProductForm
                                        or AmazonDefinitionStatus.Ambiguous
                 ? AmazonSandboxNotice.For(words, search.Candidates, amazon.Options.Sandbox) : "";
             return Results.Ok(Describe(search, byTitle, notice));
-        }).AmazonOwnerOnly();
+        }).AmazonOwnerOnly().AmazonReadLimited(AmazonReadLimits.ProductFormTypes);
     }
 
     // ── The fill behind the form ──────────────────────────────────────────────

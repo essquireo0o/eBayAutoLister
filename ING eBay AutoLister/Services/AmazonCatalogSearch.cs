@@ -171,6 +171,9 @@ public sealed class AmazonCatalogService(AmazonService amazon, ActionLog log)
     public bool Ready =>
         !amazon.Options.Sandbox && amazon.Options.CanObtainToken && !string.IsNullOrWhiteSpace(amazon.Options.MarketplaceId);
 
+    /// <summary>The marketplace a search is made in. Part of the key a cached answer is kept under.</summary>
+    public string MarketplaceId => amazon.Options.MarketplaceId.Trim();
+
     /// <summary>
     /// Searches by barcode when one is given, and by words when it is not or when the barcode found nothing.
     /// </summary>
@@ -266,8 +269,9 @@ public static class AmazonCatalogEndpoints
 
     public static void Map(WebApplication app)
     {
-        app.MapGet(Path, async (string? query, string? upc, AmazonCatalogService catalog, CancellationToken ct) =>
-            Results.Ok(Describe(await catalog.SearchAsync(query, upc, ct))));
+        // Through AmazonReadLimits: a few minutes' shared cache, then the caller's own allowance.
+        app.MapGet(Path, async (string? query, string? upc, AmazonCatalogService catalog, HttpContext context, CancellationToken ct) =>
+            Results.Ok(Describe(await AmazonReadLimits.CatalogAsync(context, catalog, query, upc, ct))));
     }
 
     public static object Describe(AmazonCatalogAnswer answer) => new
