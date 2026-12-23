@@ -308,6 +308,8 @@ builder.Services.AddSingleton<AmazonProductTypeService>();
 // call here is a read, and a mistaken one of these is a real listing. See AmazonSubmitGuard.
 builder.Services.AddSingleton<AmazonListingSubmitService>();
 builder.Services.AddSingleton(new AmazonPhotoLinks(dataDir));   // public copies of photos going to Amazon
+builder.Services.AddSingleton<AmazonListingStore>();          // this app's own record of what it submitted to Amazon
+builder.Services.AddSingleton<AmazonListingsService>();        // that record merged with Amazon's state; price, quantity, remove
 builder.Services.AddSingleton<ListingDatabase>();
 builder.Services.AddSingleton<ImageGenerationService>();
 builder.Services.AddSingleton<TranscriptionService>();
@@ -9873,6 +9875,7 @@ AmazonPhotoLinkEndpoints.Map(app);   // photos Amazon can fetch: owner-only to m
 AmazonAccessEndpoints.Map(app);
 AmazonCatalogEndpoints.Map(app);
 AmazonSellabilityEndpoints.Map(app); // owner-only reads: listing restrictions and the fee estimate
+AmazonListingsEndpoints.Map(app);    // owner-only: the seller's Amazon listings, and changing or removing one
 #if !HOSTED
 AutoBuyEndpoints.Map(app);   // desktop only — see the Auto-Buy DI block for why
 #endif

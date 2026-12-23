@@ -64,16 +64,21 @@ public class AmazonOwnerGateTests
     [InlineData("GET",  "/api/amazon/restrictions?asin=B08N5WRWNW&condition=new_new")]
     [InlineData("GET",  "/api/amazon/fees?asin=B08N5WRWNW&price=549.99")]
     [InlineData("GET",  "/amazon")]
+    [InlineData("GET",    "/api/amazon/listings")]
+    [InlineData("PATCH",  "/api/amazon/listings/price")]
+    [InlineData("PATCH",  "/api/amazon/listings/quantity")]
+    [InlineData("DELETE", "/api/amazon/listings?sku=ING-TEST-001")]
+    [InlineData("POST",   "/api/amazon/listings/forget")]
     public async Task Every_seller_private_route_refuses_a_non_owner(string method, string path)
     {
         await using var server = await GateServer.StartAsync(owner: true, consented: true);
         using var stranger = await server.SignInAsync(OtherEmail);
 
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
-        if (method == "POST")
+        if (method is "POST" or "PATCH")
             request.Content = JsonContent.Create(path.EndsWith("/consent", StringComparison.Ordinal)
                 ? new { agree = false }
-                : (object)new { sku = "ING-TEST-001", asin = "B08N5WRWNW", title = "Sony WH-1000XM4", productType = "HEADPHONES" });
+                : (object)new { sku = "ING-TEST-001", asin = "B08N5WRWNW", title = "Sony WH-1000XM4", productType = "HEADPHONES", price = 9.99, quantity = 1 });
 
         var response = await stranger.SendAsync(request);
         var body = await response.Content.ReadAsStringAsync();
@@ -83,6 +88,104 @@ public class AmazonOwnerGateTests
 
         // The stranger could not withdraw the owner's agreement either.
         Assert.NotEqual("", server.Consent.At);
+    }
+
+    [Theory]
+    [InlineData("GET",    "/api/amazon/listings")]
+    [InlineData("PATCH",  "/api/amazon/listings/price")]
+    [InlineData("PATCH",  "/api/amazon/listings/quantity")]
+    [InlineData("DELETE", "/api/amazon/listings?sku=ING-TEST-001")]
+    [InlineData("POST",   "/api/amazon/listings/forget")]
+    public async Task The_listings_routes_answer_nobody_who_is_signed_out_and_tell_a_non_owner_nothing(string method, string path)
+    {
+        // The owner has a listing on record. Neither a stranger nor a signed-out caller may see or change it.
+        await using var server = await GateServer.StartAsync(owner: true, consented: true, Accepted);
+        using var owner = await server.SignInAsync(OwnerEmail);
+        await owner.PostAsJsonAsync(AmazonSubmitEndpoints.OfferPath, Offer());
+        Assert.Single(server.Amazon.Requests);
+
+        using var stranger = await server.SignInAsync(OtherEmail);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method is "POST" or "PATCH") request.Content = JsonContent.Create(new { sku = "ING-TEST-001", price = 1.00, quantity = 0 });
+        var answer = await (await stranger.SendAsync(request)).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal("not_your_amazon_account", answer.GetProperty("state").GetString());
+        Assert.Equal("not_owner", answer.GetProperty("code").GetString());
+        Assert.False(answer.TryGetProperty("listings", out _));
+
+        using var anonymous = server.NewClient();
+        using var unsigned = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method is "POST" or "PATCH") unsigned.Content = JsonContent.Create(new { sku = "ING-TEST-001", price = 1.00, quantity = 0 });
+        var refused = await anonymous.SendAsync(unsigned);
+        Assert.True(refused.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"signed out got {(int)refused.StatusCode}");
+
+        // Still only the owner's own submission: nothing either caller sent reached Amazon.
+        Assert.Single(server.Amazon.Requests);
+        Assert.Equal("", server.Listings.Find(1, "ING-TEST-001")!.PendingKind);
+    }
+
+    [Fact]
+    public async Task The_owners_submission_is_recorded_listed_and_changed_only_against_the_stub()
+    {
+        const string search = """{"numberOfResults":1,"items":[{"sku":"ING-TEST-001","summaries":[{"marketplaceId":"ATVPDKIKX0DER","asin":"B08N5WRWNW","productType":"LAPTOP","status":["BUYABLE","DISCOVERABLE"],"itemName":"Apple MacBook Air"}],"issues":[],"offers":[{"marketplaceId":"ATVPDKIKX0DER","offerType":"B2C","price":{"currencyCode":"USD","amount":"549.99"}}],"fulfillmentAvailability":[{"fulfillmentChannelCode":"DEFAULT","quantity":3}]}]}""";
+        await using var server = await GateServer.StartAsync(owner: true, consented: true, Accepted, search, Accepted, Accepted, Accepted);
+        using var owner = await server.SignInAsync(OwnerEmail);
+
+        var before = await owner.GetFromJsonAsync<JsonElement>("/api/amazon/listings");
+        Assert.Equal(0, before.GetProperty("count").GetInt32());
+        Assert.Empty(server.Amazon.Requests);
+
+        await owner.PostAsJsonAsync(AmazonSubmitEndpoints.OfferPath, new
+        {
+            asin = "B08N5WRWNW", sku = "ING-TEST-001", condition = "new_new", price = 549.99, quantity = 3, title = "MacBook Air as chosen",
+        });
+        var recorded = server.Listings.Find(1, "ING-TEST-001")!;
+        Assert.Equal("MacBook Air as chosen", recorded.Title);
+        Assert.Equal("7b1e4f92", recorded.SubmissionId);
+        // The title is for the record only: it is not in what went to Amazon.
+        Assert.Equal(HttpMethod.Put, server.Amazon.Requests[0].Method);
+
+        var listed = await owner.GetFromJsonAsync<JsonElement>("/api/amazon/listings");
+        Assert.Equal("ok", listed.GetProperty("status").GetString());
+        var row = listed.GetProperty("listings")[0];
+        Assert.Equal("Apple MacBook Air", row.GetProperty("title").GetString());
+        Assert.Equal(549.99m, row.GetProperty("price").GetDecimal());
+        Assert.Equal(3, row.GetProperty("quantity").GetInt32());
+        Assert.Equal("BUYABLE", row.GetProperty("amazonStatuses")[0].GetString());
+        Assert.Equal("https://www.amazon.com/dp/B08N5WRWNW", row.GetProperty("url").GetString());
+
+        using var price = new HttpRequestMessage(HttpMethod.Patch, "/api/amazon/listings/price") { Content = JsonContent.Create(new { sku = "ING-TEST-001", price = 499.00 }) };
+        var priced = await (await owner.SendAsync(price)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("submitted", priced.GetProperty("state").GetString());
+        Assert.True(priced.GetProperty("awaitingAmazon").GetBoolean());
+
+        using var quantity = new HttpRequestMessage(HttpMethod.Patch, "/api/amazon/listings/quantity") { Content = JsonContent.Create(new { sku = "ING-TEST-001", quantity = 1 }) };
+        Assert.Equal("submitted", (await (await owner.SendAsync(quantity)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("state").GetString());
+
+        var removed = await (await owner.DeleteAsync("/api/amazon/listings?sku=ING-TEST-001")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("submitted", removed.GetProperty("state").GetString());
+        Assert.Equal("Removal submitted, awaiting Amazon.", removed.GetProperty("headline").GetString());
+
+        Assert.Equal([HttpMethod.Put, HttpMethod.Get, HttpMethod.Patch, HttpMethod.Patch, HttpMethod.Delete],
+            server.Amazon.Requests.Select(r => r.Method));
+        Assert.Equal("remove", server.Listings.Find(1, "ING-TEST-001")!.PendingKind);
+    }
+
+    [Fact]
+    public async Task The_owner_cannot_change_or_remove_a_listing_before_agreeing_to_production()
+    {
+        await using var server = await GateServer.StartAsync(owner: true, consented: false);
+        using var owner = await server.SignInAsync(OwnerEmail);
+        server.Listings.NoteSubmission(1, "ING-TEST-001", "B08N5WRWNW", "t", 549.99m, "USD", 3, "new_new", "", "offer", "");
+
+        using var price = new HttpRequestMessage(HttpMethod.Patch, "/api/amazon/listings/price") { Content = JsonContent.Create(new { sku = "ING-TEST-001", price = 499.00 }) };
+        var priced = await (await owner.SendAsync(price)).Content.ReadFromJsonAsync<JsonElement>();
+        var removed = await (await owner.DeleteAsync("/api/amazon/listings?sku=ING-TEST-001")).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(AmazonSubmissionState.NotConfigured, priced.GetProperty("state").GetString());
+        Assert.Equal(AmazonSubmissionState.NotConfigured, removed.GetProperty("state").GetString());
+        Assert.Empty(server.Amazon.Requests);
+        Assert.Equal("", server.Consent.At);
     }
 
     [Fact]
@@ -333,6 +436,7 @@ public class AmazonOwnerGateTests
         public StubAmazon Amazon => amazon;
         public IAmazonConsent Consent => app.Services.GetRequiredService<IAmazonConsent>();
         public AmazonOptions Options => app.Services.GetRequiredService<AmazonOptions>();
+        public AmazonListingStore Listings => app.Services.GetRequiredService<AmazonListingStore>();
 
         /// <param name="owner">Whether Credentials:AmazonOwnerUserId names the first account.</param>
         /// <param name="consented">Whether that owner has already agreed to production.</param>
@@ -378,6 +482,8 @@ public class AmazonOwnerGateTests
             builder.Services.AddSingleton(new AmazonSchemaCache(Path.Combine(root, "schemas")));
             builder.Services.AddSingleton<AmazonProductTypeService>();
             builder.Services.AddSingleton<AmazonListingSubmitService>();
+            builder.Services.AddSingleton<AmazonListingStore>();
+            builder.Services.AddSingleton<AmazonListingsService>();
 
             var app = builder.Build();
             HostedAuth.UseSignedInUser(app, hosted: true);
@@ -391,6 +497,7 @@ public class AmazonOwnerGateTests
             AmazonAccessEndpoints.Map(app);
             AmazonCatalogEndpoints.Map(app);
             AmazonSellabilityEndpoints.Map(app);
+            AmazonListingsEndpoints.Map(app);
 
             // Shaped like the real /api/setup/save: the same first line, then the same store.
             app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, HttpContext http) =>

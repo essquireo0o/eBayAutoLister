@@ -90,6 +90,12 @@ public sealed class AmazonOfferRequest
     /// generic one, so the generic is the default rather than a guess at the category.
     /// </remarks>
     public string ProductType { get; set; } = "";
+
+    /// <summary>
+    /// The catalogue product's title as the seller saw it when choosing it. Kept in this app's own
+    /// record of the submission so the listing has a name in "Your listings". Never sent to Amazon.
+    /// </summary>
+    public string Title { get; set; } = "";
 }
 
 /// <summary>
