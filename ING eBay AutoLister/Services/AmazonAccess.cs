@@ -166,10 +166,20 @@ public static class AmazonAccess
     public enum Reply { Json, Text, Html }
 
     /// <summary>
+    /// Carried by every endpoint <see cref="AmazonOwnerOnly"/> closed, so the routes can be walked and
+    /// each one checked for having the gate. See AmazonRouteAuditTests.
+    /// </summary>
+    public sealed class OwnerGate
+    {
+        public static readonly OwnerGate Instance = new();
+        private OwnerGate() { }
+    }
+
+    /// <summary>
     /// Closes a route to everybody but the owner on the hosted build. Does nothing on the desktop one.
     /// </summary>
     public static RouteHandlerBuilder AmazonOwnerOnly(this RouteHandlerBuilder builder, Reply reply = Reply.Json) =>
-        builder.AddEndpointFilter(async (context, next) =>
+        builder.WithMetadata(OwnerGate.Instance).AddEndpointFilter(async (context, next) =>
         {
             var decision = Decide(context.HttpContext);
             if (decision.Allowed) return await next(context);
