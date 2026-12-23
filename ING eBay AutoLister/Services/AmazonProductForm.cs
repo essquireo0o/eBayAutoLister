@@ -279,8 +279,11 @@ public static class AmazonProductForm
         app.MapPost(FormPath, async (
             AmazonProductSubmitRequest request, AmazonProductTypeService productTypes,
             AmazonService amazon, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await BuildAsync(request, productTypes, amazon, cancellationToken))))
-            .AmazonOwnerOnly();
+        {
+            // Counted before the fill, which keeps only the photos Amazon can fetch.
+            var offered = request.Draft?.ImageUrls?.Count(url => !string.IsNullOrWhiteSpace(url)) ?? 0;
+            return Results.Ok(Describe(await BuildAsync(request, productTypes, amazon, cancellationToken), offered));
+        }).AmazonOwnerOnly();
 
         // Which product type. `title` asks Amazon to recommend for a whole product title;
         // `query` searches by the seller's own words.
@@ -327,20 +330,35 @@ public static class AmazonProductForm
                     ? AmazonOfferPayload.SellerFulfilled : request.FulfillmentChannelCode.Trim());
         }
 
+        // Photos. Amazon downloads each one itself, so only this engine's public photo links go:
+        // a signed-in path or somebody else's URL is left out rather than sent to fail. The order
+        // is the seller's, first one the main image, and nothing is added or reordered here.
+        draft.ImageUrls = (draft.ImageUrls ?? [])
+            .Where(AmazonPhotoLinks.IsPublicLink)
+            .Select(url => url.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .Take(AmazonPhotoLinks.MaxPhotos)
+            .ToList();
+
         return draft;
     }
 
     /// <summary>The fill a new product is shown from and submitted from.</summary>
+    /// <remarks>
+    /// Photos travel with the product, so a main image Amazon requires and the draft does not have
+    /// is missing like any other required attribute.
+    /// </remarks>
     public static Task<AmazonListingFill> BuildAsync(
         AmazonProductSubmitRequest request, AmazonProductTypeService productTypes,
         AmazonService amazon, CancellationToken cancellationToken) =>
         AmazonListingFillEndpoints.BuildAsync(
-            Prepare(request), productTypes, amazon, cancellationToken, deferPhotos: true);
+            Prepare(request), productTypes, amazon, cancellationToken);
 
     // ── As JSON ───────────────────────────────────────────────────────────────
 
     /// <summary>One fill as the compact form a phone renders.</summary>
-    public static object Describe(AmazonListingFill fill)
+    /// <param name="photosOffered">How many photos the request named, before any were left out. -1 = not counted.</param>
+    public static object Describe(AmazonListingFill fill, int photosOffered = -1)
     {
         var fields = fill.Attributes.Where(Shown).ToList();
         var photos = fill.Attributes.Where(a => AmazonSellerParts.IsPhoto(a.Name)).ToList();
@@ -370,12 +388,48 @@ public static class AmazonProductForm
                 required = identifier.Required || identifier.ConditionallyRequired,
                 filled   = identifier.IsFilled,
             },
-            photos = new
-            {
-                required = photos.Any(a => a.Required),
-                sent     = photos.Any(a => a.IsFilled),
-                note     = "Photos are sent in the next step.",
-            },
+            photos = DescribePhotos(photos, photosOffered),
+        };
+    }
+
+    /// <summary>
+    /// The photos as one answer: whether Amazon requires a main image, how many go with the
+    /// product and in what order, and how many were named but are not going.
+    /// </summary>
+    private static object DescribePhotos(List<AmazonFilledAttribute> photos, int offered)
+    {
+        static int Slot(string name) =>
+            name == "main_product_image_locator" ? 0
+            : int.TryParse(name[(name.LastIndexOf('_') + 1)..], out var nth) ? nth : int.MaxValue;
+
+        var required = photos.Any(a => a.Required);
+        var main     = photos.FirstOrDefault(a => a.Name == "main_product_image_locator");
+        var urls     = photos.Where(a => a.IsFilled && a.Name.Contains("product_image_locator", StringComparison.Ordinal))
+                             .OrderBy(a => Slot(a.Name))
+                             .Select(a => a.Values.FirstOrDefault() ?? "")
+                             .Where(url => url.Length > 0)
+                             .ToList();
+        var leftOut  = offered < 0 ? 0 : Math.Max(0, offered - urls.Count);
+
+        var note = urls.Count switch
+        {
+            0 when required => "Amazon asks for a main photo on this product type, and none is going with it yet.",
+            0 => "No photo is going with this product.",
+            1 => "1 photo goes with this product. It is the main image.",
+            _ => $"{urls.Count} photos go with this product. The first is the main image.",
+        };
+        if (leftOut > 0)
+            note += $" {leftOut} more {(leftOut == 1 ? "was" : "were")} left out: Amazon only gets photos it can " +
+                    "fetch from this engine, and only as many as this product type takes.";
+
+        return new
+        {
+            required,
+            sent  = main is { IsFilled: true },
+            count = urls.Count,
+            leftOut,
+            urls,
+            note,
         };
     }
 

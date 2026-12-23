@@ -307,6 +307,7 @@ builder.Services.AddSingleton<AmazonProductTypeService>();
 // The write path. Refuses outright unless this build is pointed at the sandbox — every other Amazon
 // call here is a read, and a mistaken one of these is a real listing. See AmazonSubmitGuard.
 builder.Services.AddSingleton<AmazonListingSubmitService>();
+builder.Services.AddSingleton(new AmazonPhotoLinks(dataDir));   // public copies of photos going to Amazon
 builder.Services.AddSingleton<ListingDatabase>();
 builder.Services.AddSingleton<ImageGenerationService>();
 builder.Services.AddSingleton<TranscriptionService>();
@@ -9864,6 +9865,7 @@ AmazonListingFillEndpoints.Map(app);
 // submission that came back 200 ACCEPTED is queued, not published. See AmazonSubmissionWords.
 AmazonSubmitEndpoints.Map(app);
 AmazonProductForm.Map(app);   // a new catalogue product as a short form, for the phone
+AmazonPhotoLinkEndpoints.Map(app);   // photos Amazon can fetch: owner-only to make, public by unguessable name to read
 
 // May this user list on Amazon at all (the phone app asks before showing the button), the owner's
 // agreement that a submission may create a real listing, and the read-only search that finds the

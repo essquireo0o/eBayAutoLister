@@ -305,7 +305,8 @@ public class AmazonProductFormTests
         Assert.DoesNotContain("color", names);
 
         Assert.Equal(3, form.GetProperty("counts").GetProperty("open").GetInt32());
-        Assert.Equal("Photos are sent in the next step.", form.GetProperty("photos").GetProperty("note").GetString());
+        Assert.Equal("No photo is going with this product.", form.GetProperty("photos").GetProperty("note").GetString());
+        Assert.Equal(0, form.GetProperty("photos").GetProperty("count").GetInt32());
 
         // Compact: no payload fragments and no optional attributes travel to the phone.
         Assert.False(form.TryGetProperty("payload", out _));
