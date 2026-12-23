@@ -9879,6 +9879,7 @@ AmazonCatalogEndpoints.Map(app);
 AmazonSellabilityEndpoints.Map(app); // owner-only reads: listing restrictions and the fee estimate
 AmazonListingsEndpoints.Map(app);    // owner-only: the seller's Amazon listings, and changing or removing one
 AmazonStockSyncEndpoints.Map(app);   // owner-only: Amazon sales, the eBay link, and the stock sync switch
+AmazonSellerConnectEndpoints.Map(app); // a subscriber's own Amazon seller account: connect, status, disconnect (off unless Amazon:SellerConnect is true)
 #if !HOSTED
 AutoBuyEndpoints.Map(app);   // desktop only — see the Auto-Buy DI block for why
 #endif

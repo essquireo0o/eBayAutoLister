@@ -104,6 +104,14 @@ public static class AmazonSubmitGuard
     {
         ArgumentNullException.ThrowIfNull(options);
 
+        // The server's connection in the hands of somebody it does not belong to. The gate refuses
+        // such a caller long before this; it is said again here because this is the last thing
+        // between a request and a real listing on another person's seller account.
+        if (options.ReadOnlyShare)
+            return new AmazonConfigProblem("not_your_grant",
+                "This account has no Amazon seller account of its own connected, so nothing can be submitted from it.",
+                "Connect your own Amazon seller account, then try again.");
+
         // Production is allowed only when the seller has said so IN THIS APP, and the saying is
         // kept with a date. The sandbox flag alone was never consent: it is a configuration value,
         // and configuration gets copied between machines, restored from a backup, or set by

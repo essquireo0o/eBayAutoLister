@@ -39,8 +39,9 @@ public sealed record AmazonAccessOptions(bool Hosted, string OwnerUserId)
 
 /// <summary>Whether one caller may use the Amazon seller account, and what to tell them if not.</summary>
 /// <param name="Code">
-/// Why, for a log or a test: <c>desktop</c>, <c>owner</c>, <c>not_owner</c>, <c>not_signed_in</c> or
-/// <c>owner_not_configured</c>. The <see cref="State"/> a caller branches on is the same for every refusal.
+/// Why, for a log or a test: <c>desktop</c>, <c>owner</c>, <c>own_grant</c>, <c>not_owner</c>,
+/// <c>not_connected</c>, <c>not_signed_in</c> or <c>owner_not_configured</c>. The <see cref="State"/>
+/// a caller branches on is the same for every refusal.
 /// </param>
 public sealed record AmazonAccessDecision(bool Allowed, string State, string Code, string Headline, string NextAction);
 
@@ -59,12 +60,29 @@ public static class AmazonAccess
     /// with nobody signed in all refuse. The only way to be allowed there is to be signed in as
     /// exactly the configured id.
     /// </remarks>
-    public static AmazonAccessDecision Decide(AmazonAccessOptions options, long? currentUserId)
+    /// <param name="hasOwnGrant">
+    /// True when this user connected their own Amazon seller account and the request will run on it.
+    /// The gate is then "the grant you are using is your own", and being the owner has nothing to do
+    /// with it. See <see cref="AmazonSellerAccounts"/>.
+    /// </param>
+    /// <param name="canConnect">True when this deployment lets sellers connect their own accounts.</param>
+    public static AmazonAccessDecision Decide(
+        AmazonAccessOptions options, long? currentUserId, bool hasOwnGrant = false, bool canConnect = false)
     {
         ArgumentNullException.ThrowIfNull(options);
 
         if (!options.Hosted)
             return new(true, AllowedState, "desktop", "", "");
+
+        if (currentUserId is not null && hasOwnGrant)
+            return new(true, AllowedState, "own_grant", "", "");
+
+        // Somebody signed in with no grant of their own, on a deployment where they can get one, and
+        // who is not the owner: told to connect, rather than told the account is somebody else's.
+        if (canConnect && currentUserId is { } signedIn && signedIn != options.OwnerId)
+            return new(false, RefusedState, NotConnectedCode,
+                "Connect your Amazon seller account first. Nothing was sent to Amazon.",
+                "Open Settings in Snapraisal and tap Connect Amazon.");
 
         if (options.OwnerId is not { } owner)
             return Refuse("owner_not_configured",
@@ -79,14 +97,45 @@ public static class AmazonAccess
                 "Nothing to do. You can still see Amazon prices, and eBay listing works on your own eBay account.");
     }
 
+    /// <summary>The refusal code for "you could connect your own Amazon account and have not".</summary>
+    public const string NotConnectedCode = "not_connected";
+
+    /// <summary>What <c>/api/amazon/access</c> calls that same situation.</summary>
+    public const string ConnectState = "connect_amazon";
+
     private static AmazonAccessDecision Refuse(string code, string nextAction) =>
         new(false, RefusedState, code,
             "Listing on Amazon is not available on this account. Nothing was sent to Amazon.",
             nextAction);
 
     /// <summary>The decision for the request in flight.</summary>
-    public static AmazonAccessDecision Decide(HttpContext context) =>
-        Decide(Options(context.RequestServices), HostedAuth.CurrentUserId(context));
+    public static AmazonAccessDecision Decide(HttpContext context)
+    {
+        var user     = HostedAuth.CurrentUserId(context);
+        var accounts = context.RequestServices.GetService<AmazonSellerAccounts>();
+
+        return Decide(Options(context.RequestServices), user,
+            hasOwnGrant: accounts?.OwnGrant(user) is not null,
+            canConnect:  accounts?.Enabled == true);
+    }
+
+    /// <summary>
+    /// Records or withdraws the production agreement for whoever is asking: on their own grant when
+    /// they have one, otherwise on the deployment's (which only the owner may do).
+    /// </summary>
+    public static void RecordConsent(HttpContext context, bool agree)
+    {
+        var user     = HostedAuth.CurrentUserId(context);
+        var accounts = context.RequestServices.GetService<AmazonSellerAccounts>();
+
+        if (user is { } id && accounts?.OwnGrant(id) is not null)
+        {
+            accounts.RecordConsent(id, agree);
+            return;
+        }
+
+        context.RequestServices.GetRequiredService<IAmazonConsent>().Record(agree, user);
+    }
 
     /// <summary>
     /// The registered options, or — where nothing registered any — the build's own answer with no
@@ -169,12 +218,11 @@ public static class AmazonAccess
         var options = Options(context.RequestServices);
         if (!options.Hosted || !TouchesAmazon(patch)) return null;
 
-        var userId   = HostedAuth.CurrentUserId(context);
-        var decision = Decide(options, userId);
+        var decision = Decide(context);
         if (!decision.Allowed) return Results.Ok(Describe(decision));
 
         if (patch.AmazonProductionConsent is { } agree)
-            context.RequestServices.GetRequiredService<IAmazonConsent>().Record(agree, userId);
+            RecordConsent(context, agree);
 
         patch.AmazonClientId = patch.AmazonClientSecret = patch.AmazonRefreshToken = null;
         patch.AmazonMarketplaceId = patch.AmazonSellerId = null;
@@ -213,11 +261,25 @@ public static class AmazonAccess
             builder.Services.TryAddSingleton<IAmazonConsent>(sp =>
                 new ServerAmazonConsent(sp.GetRequiredService<ListingDatabase>().DatabasePath, access));
 
+            // Whose grant a request runs on. The server's connection is built from configuration
+            // alone, as before; a seller who connected their own account gets theirs instead, and
+            // only theirs. AmazonOptions is resolved per request for that reason, never held.
+            var connect = AmazonSellerConnectOptions.FromConfiguration(builder.Configuration);
+            builder.Services.AddSingleton(connect);
+            builder.Services.AddHttpContextAccessor();
+            AmazonSellerConnectEndpoints.AddServices(builder.Services, builder.Configuration);
+
             builder.Services.AddSingleton(sp =>
             {
                 var consent = sp.GetRequiredService<IAmazonConsent>();
-                return AmazonOptions.FromConfiguration(builder.Configuration).WithLiveConsent(() => consent.At);
+                var server  = AmazonOptions.FromConfiguration(builder.Configuration).WithLiveConsent(() => consent.At);
+
+                return new AmazonSellerAccounts(server, access, connect,
+                    () => new AmazonSellerGrantStore(sp.GetRequiredService<ListingDatabase>(),
+                                                     CredentialCipher.FromConfiguration(builder.Configuration)),
+                    sp.GetRequiredService<IHttpContextAccessor>());
             });
+            builder.Services.AddTransient(sp => sp.GetRequiredService<AmazonSellerAccounts>().Current);
             return;
         }
 
@@ -411,7 +473,8 @@ public static class AmazonAccessEndpoints
                     access     = Describe(AmazonAccess.Decide(context), options),
                 });
 
-            consent.Record(agree, HostedAuth.CurrentUserId(context));
+            AmazonAccess.RecordConsent(context, agree);
+            options = context.RequestServices.GetRequiredService<AmazonOptions>();
 
             // The fact and the environment. Never a credential, and not who — the log is per account.
             log.Add("Info", agree ? "Amazon production agreement recorded" : "Amazon production agreement withdrawn",
@@ -449,16 +512,23 @@ public static class AmazonAccessEndpoints
         var environment = options.Environment.ToString();
 
         if (!decision.Allowed)
+        {
+            var canConnect = decision.Code == AmazonAccess.NotConnectedCode;
             return new
             {
                 canList      = false,
-                state        = decision.State,
-                reason       = decision.Headline,
+                state        = canConnect ? AmazonAccess.ConnectState : decision.State,
+                reason       = canConnect
+                    ? "Connect your own Amazon seller account to list on Amazon from Snapraisal."
+                    : decision.Headline,
                 environment,
                 configured   = false,
                 consentAt    = (string?)null,
                 needsConsent = false,
+                grant        = "none",
+                canConnect,
             };
+        }
 
         var configured   = options.CanCall;
         var consentAt    = options.ProductionConsentAt.Trim();
@@ -483,6 +553,8 @@ public static class AmazonAccessEndpoints
             configured,
             consentAt    = consentAt.Length == 0 ? null : consentAt,
             needsConsent,
+            grant        = options.Grant == AmazonGrantKind.Seller ? "own" : "server",
+            canConnect   = false,
         };
     }
 }

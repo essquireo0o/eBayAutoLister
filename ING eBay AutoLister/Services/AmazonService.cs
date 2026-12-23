@@ -79,20 +79,58 @@ public sealed class AmazonOptions
     public AmazonOptions WithLiveConsent(Func<string> consent)
     {
         ArgumentNullException.ThrowIfNull(consent);
-
-        return new AmazonOptions
-        {
-            ClientId      = ClientId,
-            ClientSecret  = ClientSecret,
-            RefreshToken  = RefreshToken,
-            MarketplaceId = MarketplaceId,
-            SellerId      = SellerId,
-            Sandbox       = Sandbox,
-            Region        = Region,
-            ProductionConsentAt = _consentAtStartup,
-            LiveConsent   = consent,
-        };
+        return Copy(RefreshToken, SellerId, Grant, GrantUserId, consent, InvalidGrant);
     }
+
+    /// <summary>
+    /// Whose authorisation these options carry. See <see cref="AmazonSellerAccounts"/>, which is the
+    /// only thing that sets it to anything but <see cref="AmazonGrantKind.Server"/>.
+    /// </summary>
+    public AmazonGrantKind Grant { get; init; } = AmazonGrantKind.Server;
+
+    /// <summary>The user a <see cref="AmazonGrantKind.Seller"/> grant belongs to. Null otherwise.</summary>
+    public long? GrantUserId { get; init; }
+
+    /// <summary>Told when Amazon answers <c>invalid_grant</c> for this grant, so a seller's own can be marked.</summary>
+    public Action? InvalidGrant { get; init; }
+
+    /// <summary>
+    /// True when these are the server's connection in the hands of somebody who does not own it.
+    /// Good for public reads; <see cref="AmazonService.SendAsync"/> sends nothing but a GET on it and
+    /// <see cref="AmazonSubmitGuard"/> refuses it outright.
+    /// </summary>
+    public bool ReadOnlyShare => Grant == AmazonGrantKind.ServerShared;
+
+    /// <summary>
+    /// This deployment's application, acting for one seller who connected their own account: their
+    /// refresh token, their seller id, their own production agreement. Nothing of the server's grant.
+    /// </summary>
+    public AmazonOptions ForSeller(long userId, string refreshToken, string sellerId, Func<string> consent, Action? invalidGrant = null)
+    {
+        ArgumentNullException.ThrowIfNull(consent);
+        return Copy(refreshToken, sellerId, AmazonGrantKind.Seller, userId, consent, invalidGrant);
+    }
+
+    /// <summary>The server's connection for a caller who does not own it: reads only, no agreement.</summary>
+    public AmazonOptions AsSharedReadOnly() =>
+        Copy(RefreshToken, SellerId, AmazonGrantKind.ServerShared, null, () => "", null);
+
+    private AmazonOptions Copy(string refreshToken, string sellerId, AmazonGrantKind grant, long? grantUserId,
+        Func<string>? consent, Action? invalidGrant) => new()
+    {
+        ClientId      = ClientId,
+        ClientSecret  = ClientSecret,
+        RefreshToken  = refreshToken,
+        MarketplaceId = MarketplaceId,
+        SellerId      = sellerId,
+        Sandbox       = Sandbox,
+        Region        = Region,
+        ProductionConsentAt = grant == AmazonGrantKind.Server ? _consentAtStartup : "",
+        LiveConsent   = consent,
+        Grant         = grant,
+        GrantUserId   = grantUserId,
+        InvalidGrant  = invalidGrant,
+    };
 
     /// <summary>
     /// Which Amazon this build talks to. <b>Sandbox unless something explicitly says otherwise.</b>
@@ -200,6 +238,17 @@ public sealed class AmazonOptions
         (configuration[$"{Section}:{name}"] ?? "").Trim();
 }
 
+/// <summary>Whose authorisation a set of <see cref="AmazonOptions"/> carries.</summary>
+public enum AmazonGrantKind
+{
+    /// <summary>The deployment's own, used by the person it belongs to (or by the desktop build's one seller).</summary>
+    Server,
+    /// <summary>The deployment's own, lent for public reads to a user it does not belong to.</summary>
+    ServerShared,
+    /// <summary>A seller's own, stored in that seller's row.</summary>
+    Seller,
+}
+
 /// <summary>
 /// What <see cref="AmazonService.GetStatusAsync"/> found. Carries no token and no secret — booleans,
 /// lengths, hostnames and this app's own sentences, for the reason <c>/api/ebay/status</c> does.
@@ -239,18 +288,38 @@ public sealed record AmazonStatus(
 /// to revoke: it says so, loudly, and whoever runs the deployment fixes the variable.
 /// </para>
 /// </remarks>
-public sealed class AmazonService(AmazonOptions options, IHttpClientFactory httpClientFactory, ActionLog log)
+public sealed class AmazonService(
+    AmazonOptions configured, IHttpClientFactory httpClientFactory, ActionLog log, AmazonSellerAccounts? accounts = null)
 {
     /// <summary>Ceiling on any single call to LWA. Mirrors eBay's token endpoint timeout.</summary>
     private static readonly TimeSpan TokenEndpointTimeout = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
-    private AmazonAccessToken? _token;
 
-    public AmazonOptions Options => options;
+    /// <summary>
+    /// One access token per grant, never one for the process. Keyed on a hash of the application and
+    /// the refresh token, so a token obtained on one seller's grant cannot be handed to a request
+    /// running on another's — the lookup is by the grant the request itself resolved to.
+    /// </summary>
+    private readonly Dictionary<string, AmazonAccessToken> _tokens = [];
 
-    /// <summary>The token this process is currently holding, if any. For diagnostics only.</summary>
-    public AmazonAccessToken? CachedToken => _token;
+    /// <summary>
+    /// The options for whoever is asking. On the hosted build that is resolved per request
+    /// (<see cref="AmazonSellerAccounts"/>); everywhere else it is the one set this was built with.
+    /// </summary>
+    public AmazonOptions Options => accounts?.Current ?? configured;
+
+    /// <summary>The token this process is holding for the caller's grant, if any. For diagnostics only.</summary>
+    public AmazonAccessToken? CachedToken => Cached(Options);
+
+    private AmazonAccessToken? Cached(AmazonOptions options)
+    {
+        lock (_tokens) return _tokens.TryGetValue(TokenKey(options), out var token) ? token : null;
+    }
+
+    private static string TokenKey(AmazonOptions options) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(options.ClientId + "\n" + options.RefreshToken)));
 
     // ── Getting a token ───────────────────────────────────────────────────────
 
@@ -262,23 +331,31 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
     /// token produces one exchange rather than one each — LWA throttles, and a stampede against it
     /// answers with 429s that look exactly like a broken credential.
     /// </remarks>
-    public async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default)
+    public Task<string> GetAccessTokenAsync(CancellationToken cancellationToken = default) =>
+        GetAccessTokenAsync(Options, cancellationToken);
+
+    private async Task<string> GetAccessTokenAsync(AmazonOptions options, CancellationToken cancellationToken)
     {
         if (options.TokenProblem is { } problem)
             throw new AmazonTokenException(null, problem.Reason, invalidGrant: false, errorCode: problem.Code);
 
         var now = DateTimeOffset.UtcNow;
-        if (_token is { } cached && !cached.IsExpiredAt(now)) return cached.Value;
+        if (Cached(options) is { } cached && !cached.IsExpiredAt(now)) return cached.Value;
 
         await _tokenLock.WaitAsync(cancellationToken);
         try
         {
             // Re-checked inside the lock: whoever was ahead in the queue has already fetched one.
             now = DateTimeOffset.UtcNow;
-            if (_token is { } fresh && !fresh.IsExpiredAt(now)) return fresh.Value;
+            if (Cached(options) is { } fresh && !fresh.IsExpiredAt(now)) return fresh.Value;
 
-            var token = await ExchangeRefreshTokenAsync(cancellationToken);
-            _token = token;
+            var token = await ExchangeRefreshTokenAsync(options, cancellationToken);
+            lock (_tokens)
+            {
+                foreach (var spent in _tokens.Where(entry => entry.Value.IsExpiredAt(now)).Select(entry => entry.Key).ToList())
+                    _tokens.Remove(spent);
+                _tokens[TokenKey(options)] = token;
+            }
             return token.Value;
         }
         finally
@@ -288,7 +365,7 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
     }
 
     /// <summary>Trades the configured refresh token for an access token. See <see cref="AmazonLwaClassifier"/>.</summary>
-    private async Task<AmazonAccessToken> ExchangeRefreshTokenAsync(CancellationToken cancellationToken)
+    private async Task<AmazonAccessToken> ExchangeRefreshTokenAsync(AmazonOptions options, CancellationToken cancellationToken)
     {
         var client = httpClientFactory.CreateClient();
         client.Timeout = TokenEndpointTimeout;
@@ -326,6 +403,14 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
         {
             var failure   = AmazonLwaClassifier.Classify(status, responseBody);
             var errorCode = AmazonLwaClassifier.ErrorCode(responseBody);
+
+            // A seller's own grant has somewhere to record the verdict, so they are asked to connect
+            // again instead of being left with calls that fail. The server's own has no such place.
+            if (failure == AmazonLwaFailure.InvalidGrant)
+            {
+                try { options.InvalidGrant?.Invoke(); }
+                catch (Exception) { /* the refusal below is the answer either way */ }
+            }
 
             // The error CODE only — never the body, which on some LWA failures echoes the request.
             log.Add("Warning", $"Amazon token request HTTP {status}",
@@ -380,7 +465,24 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
     public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method, string path, HttpContent? content = null, CancellationToken cancellationToken = default)
     {
-        var token = await GetAccessTokenAsync(cancellationToken);
+        var options = Options;
+
+        // The server's connection in the hands of somebody who does not own it is for public reads.
+        // The gate keeps such a caller off every route that writes; this is so that a route which
+        // forgot the gate still cannot change anything on the owner's seller account. Nothing is sent.
+        if (options.ReadOnlyShare && method != HttpMethod.Get)
+        {
+            log.Add("Warning", "Amazon request refused before sending",
+                "This account has no Amazon seller account of its own, and the request was not a read.");
+            return new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent(
+                    "{\"errors\":[{\"code\":\"NotYourAmazonAccount\",\"message\":\"Connect your own Amazon seller account first. Nothing was sent to Amazon.\"}]}",
+                    System.Text.Encoding.UTF8, "application/json"),
+            };
+        }
+
+        var token = await GetAccessTokenAsync(options, cancellationToken);
 
         var client = httpClientFactory.CreateClient();
         client.BaseAddress = new Uri(options.BaseUrl);
@@ -410,6 +512,7 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
     /// </remarks>
     public async Task<AmazonStatus> GetStatusAsync(CancellationToken cancellationToken = default)
     {
+        var options     = Options;
         var environment = options.Environment.ToString();
         var host        = AmazonEndpoints.ApiHost(options.Region, options.Environment);
 
@@ -423,7 +526,7 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
 
         try
         {
-            var token = await GetAccessTokenAsync(cancellationToken);
+            var token = await GetAccessTokenAsync(options, cancellationToken);
             var callProblem = options.CallProblem;
 
             // A token proves the application and the grant. It does not prove there is a marketplace
@@ -437,13 +540,15 @@ public sealed class AmazonService(AmazonOptions options, IHttpClientFactory http
                     ? $"Connected to the Amazon SP-API {environment.ToLowerInvariant()} at {host}."
                     : $"An access token was obtained, so the application and the seller authorisation are good. {callProblem.Reason}",
                 next: callProblem?.NextAction ?? "Nothing — Amazon is reachable and this deployment is configured.",
-                expiresAt: _token?.ExpiresAt);
+                expiresAt: Cached(options)?.ExpiresAt);
         }
         catch (AmazonTokenException ex)
         {
             return Build(false, false, ex.ErrorCode ?? (ex.InvalidGrant ? "invalid_grant" : "token_refused"),
                 ex.Message,
-                ex.InvalidGrant
+                options.Grant == AmazonGrantKind.Seller
+                    ? "Connect your Amazon seller account again in Settings."
+                : ex.InvalidGrant
                     ? "Re-authorise this application against the seller account in Seller Central and set the new " +
                       "Credentials__AmazonRefreshToken."
                     : "Check Credentials__AmazonClientId and Credentials__AmazonClientSecret, then try again.",

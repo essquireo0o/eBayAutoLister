@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_twenty_five_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_twenty_eight_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -422,7 +422,12 @@ public class HostedEndpointAuditTests : IDisposable
         // Photos for Amazon (2026-12-22): /amazon-photo/{name}. Amazon downloads a product photo with no
         // session, so the 64-hex-character name is the credential; only a stored JPEG or PNG is served,
         // for 14 days, and nothing lists the folder. Making a link is owner-only. See AmazonPhotoLinks.
-        Assert.Equal(25, open);
+        // A seller's own Amazon account (2026-12-22): /api/amazon/connect/go, /login and /return. They are
+        // loaded by the seller's browser on the way to and from Seller Central, which has no session here.
+        // Each is closed by a state this server signed for one user (and, coming back, by the cookie the
+        // same browser set out with); all three answer "not available" unless Amazon:SellerConnect is on.
+        // See AmazonSellerConnect.
+        Assert.Equal(28, open);
     }
 
     /// <summary>
