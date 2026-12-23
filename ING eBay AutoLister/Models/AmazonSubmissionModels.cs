@@ -96,6 +96,15 @@ public sealed class AmazonOfferRequest
     /// record of the submission so the listing has a name in "Your listings". Never sent to Amazon.
     /// </summary>
     public string Title { get; set; } = "";
+
+    /// <summary>
+    /// The eBay item number of the listing this was made from, when there is one. Kept in this
+    /// app's own record so a sale on one marketplace can lower the other. Never sent to Amazon.
+    /// </summary>
+    public string EbayItemId { get; set; } = "";
+
+    /// <summary>The app's key for the draft this was made from, when it is not on eBay yet. Never sent to Amazon.</summary>
+    public string DraftKey { get; set; } = "";
 }
 
 /// <summary>
@@ -119,6 +128,15 @@ public sealed class AmazonProductSubmitRequest
     public int? Quantity { get; set; }
 
     public string FulfillmentChannelCode { get; set; } = "";
+
+    /// <summary>
+    /// The eBay item number of the listing this was made from, when there is one. Kept in this
+    /// app's own record so a sale on one marketplace can lower the other. Never sent to Amazon.
+    /// </summary>
+    public string EbayItemId { get; set; } = "";
+
+    /// <summary>The app's key for the draft this was made from, when it is not on eBay yet. Never sent to Amazon.</summary>
+    public string DraftKey { get; set; } = "";
 }
 
 // ── What came back ────────────────────────────────────────────────────────────────────────────

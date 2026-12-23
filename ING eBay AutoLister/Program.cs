@@ -310,6 +310,7 @@ builder.Services.AddSingleton<AmazonListingSubmitService>();
 builder.Services.AddSingleton(new AmazonPhotoLinks(dataDir));   // public copies of photos going to Amazon
 builder.Services.AddSingleton<AmazonListingStore>();          // this app's own record of what it submitted to Amazon
 builder.Services.AddSingleton<AmazonListingsService>();        // that record merged with Amazon's state; price, quantity, remove
+AmazonStockSyncEndpoints.AddServices(builder.Services);         // Amazon sales, the eBay link, and the stock sync (off until the seller turns it on)
 builder.Services.AddSingleton<ListingDatabase>();
 builder.Services.AddSingleton<ImageGenerationService>();
 builder.Services.AddSingleton<TranscriptionService>();
@@ -5447,7 +5448,7 @@ app.MapGet("/api/earnings", (
 // natural way to use this button is to press it again.
 app.MapPost("/api/earnings/import", async (
     int? days, EarningsImportRunner runner, EarningsStore store, CostBasisStore costBasis,
-    EarningsCalculator calculator, FeeProfile feeProfile, ActionLog log, CancellationToken ct) =>
+    EarningsCalculator calculator, FeeProfile feeProfile, ActionLog log, HttpContext http, CancellationToken ct) =>
 {
     // Same gate the automatic refresh takes, so a hand-pressed import and a scheduled one can
     // never be writing the same rows at once. The manual one waits its turn rather than bailing:
@@ -5468,6 +5469,7 @@ app.MapPost("/api/earnings/import", async (
 
     log.Add("Info", $"Earnings import: {import.LinesImported} sold line(s) from {import.OrdersRead} order(s)",
         $"{import.LinesAdded} new, {import.LinesUpdated} updated, {import.MatchedToCostBasis} already have a cost basis");
+    await AmazonStockSyncEndpoints.AfterEbayImportAsync(http, ct);   // an eBay sale of an item that is also on Amazon
 
     var earnings = BuildEarnings(store, costBasis, calculator, feeProfile);
     earnings.Summary.LastImportUtc = DateTimeOffset.UtcNow;
@@ -9876,6 +9878,7 @@ AmazonAccessEndpoints.Map(app);
 AmazonCatalogEndpoints.Map(app);
 AmazonSellabilityEndpoints.Map(app); // owner-only reads: listing restrictions and the fee estimate
 AmazonListingsEndpoints.Map(app);    // owner-only: the seller's Amazon listings, and changing or removing one
+AmazonStockSyncEndpoints.Map(app);   // owner-only: Amazon sales, the eBay link, and the stock sync switch
 #if !HOSTED
 AutoBuyEndpoints.Map(app);   // desktop only — see the Auto-Buy DI block for why
 #endif

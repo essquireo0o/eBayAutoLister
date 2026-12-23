@@ -4168,6 +4168,18 @@ public class EbayService(
     /// business policies) is carried over by eBay from the original listing, which is precisely
     /// what makes relisting the cheapest action in the app.
     /// </remarks>
+    /// <summary>
+    /// Ends a fixed-price listing because the item is no longer available (Trading API
+    /// EndFixedPriceItem, EndingReason NotAvailable). Used by the eBay and Amazon stock sync when
+    /// the last unit sold on Amazon. Throws when eBay refuses.
+    /// </summary>
+    public async Task EndFixedPriceItemAsync(string itemId)
+    {
+        await SendTradingAsync("EndFixedPriceItem",
+            $"  <ItemID>{Xe(itemId)}</ItemID>\n  <EndingReason>NotAvailable</EndingReason>");
+        log.Add("Info", "eBay listing ended (EndFixedPriceItem)", $"Item {itemId}: no longer available");
+    }
+
     public async Task<(string NewItemId, decimal? InsertionFee)> RelistListingAsync(
         string itemId, decimal? newPrice, int quantity, bool isAuction)
     {

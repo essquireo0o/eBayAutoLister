@@ -41,6 +41,7 @@ public static class AmazonSubmitEndpoints
         {
             var submission = await submit.SubmitOfferAsync(request, cancellationToken);
             AmazonListingRecorder.Offer(context, request, submission);
+            AmazonLinkRecorder.Note(context, submission, request.Sku, request.EbayItemId, request.DraftKey);
             return Results.Ok(Describe(submission));
         }).AmazonOwnerOnly();
 
@@ -49,6 +50,7 @@ public static class AmazonSubmitEndpoints
         {
             var submission = await submit.SubmitOfferAsync(request, cancellationToken);
             AmazonListingRecorder.Offer(context, request, submission);
+            AmazonLinkRecorder.Note(context, submission, request.Sku, request.EbayItemId, request.DraftKey);
             return Results.Text(AmazonSubmissionReport.Describe(submission), "text/plain");
         }).AmazonOwnerOnly(AmazonAccess.Reply.Text);
 
@@ -58,6 +60,7 @@ public static class AmazonSubmitEndpoints
         {
             var submission = await submit.SubmitProductAsync(request, cancellationToken);
             AmazonListingRecorder.Product(context, request, submission);
+            AmazonLinkRecorder.Note(context, submission, request.Sku, request.EbayItemId, request.DraftKey);
             return Results.Ok(Describe(submission));
         }).AmazonOwnerOnly();
 

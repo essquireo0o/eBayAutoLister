@@ -69,6 +69,12 @@ public class AmazonOwnerGateTests
     [InlineData("PATCH",  "/api/amazon/listings/quantity")]
     [InlineData("DELETE", "/api/amazon/listings?sku=ING-TEST-001")]
     [InlineData("POST",   "/api/amazon/listings/forget")]
+    [InlineData("GET",    "/api/amazon/sales")]
+    [InlineData("POST",   "/api/amazon/sales/refresh")]
+    [InlineData("GET",    "/api/amazon/stock-sync")]
+    [InlineData("POST",   "/api/amazon/stock-sync")]
+    [InlineData("GET",    "/api/amazon/links")]
+    [InlineData("POST",   "/api/amazon/links")]
     public async Task Every_seller_private_route_refuses_a_non_owner(string method, string path)
     {
         await using var server = await GateServer.StartAsync(owner: true, consented: true);
@@ -169,6 +175,144 @@ public class AmazonOwnerGateTests
         Assert.Equal([HttpMethod.Put, HttpMethod.Get, HttpMethod.Patch, HttpMethod.Patch, HttpMethod.Delete],
             server.Amazon.Requests.Select(r => r.Method));
         Assert.Equal("remove", server.Listings.Find(1, "ING-TEST-001")!.PendingKind);
+    }
+
+    // ── Amazon sales, the eBay link and the stock sync ───────────────────────────────────────
+
+    [Theory]
+    [InlineData("GET",  "/api/amazon/sales")]
+    [InlineData("POST", "/api/amazon/sales/refresh")]
+    [InlineData("GET",  "/api/amazon/stock-sync")]
+    [InlineData("POST", "/api/amazon/stock-sync")]
+    [InlineData("GET",  "/api/amazon/links")]
+    [InlineData("POST", "/api/amazon/links")]
+    public async Task The_sales_and_stock_sync_routes_tell_a_stranger_nothing_and_let_them_change_nothing(string method, string path)
+    {
+        // The owner has a linked listing on record. A stranger may not see it, link to it or move the switch.
+        await using var server = await GateServer.StartAsync(owner: true, consented: true, Accepted);
+        using var owner = await server.SignInAsync(OwnerEmail);
+        await owner.PostAsJsonAsync(AmazonSubmitEndpoints.OfferPath, new
+        {
+            asin = "B08N5WRWNW", sku = "ING-TEST-001", condition = "new_new", price = 549.99, quantity = 3, ebayItemId = "256123456789",
+        });
+        Assert.Equal("256123456789", Assert.Single(server.Sales.Links(1)).EbayItemId);
+
+        object body = new { enabled = true, sku = "ING-TEST-001", ebayItemId = "256999999999", draftKey = "work-abc" };
+        using var stranger = await server.SignInAsync(OtherEmail);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method == "POST") request.Content = JsonContent.Create(body);
+        var answer = await (await stranger.SendAsync(request)).Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal("not_your_amazon_account", answer.GetProperty("state").GetString());
+        Assert.Equal("not_owner", answer.GetProperty("code").GetString());
+        foreach (var name in new[] { "sales", "links", "enabled", "sync" }) Assert.False(answer.TryGetProperty(name, out _), name);
+
+        using var anonymous = server.NewClient();
+        using var unsigned = new HttpRequestMessage(new HttpMethod(method), path);
+        if (method == "POST") unsigned.Content = JsonContent.Create(body);
+        var refused = await anonymous.SendAsync(unsigned);
+        Assert.True(refused.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"signed out got {(int)refused.StatusCode}");
+
+        // Nothing moved: the switch is still off, the link is the owner's own, and only the owner's submission reached Amazon.
+        Assert.False(server.Sales.SyncEnabled(1));
+        Assert.Equal("256123456789", Assert.Single(server.Sales.Links(1)).EbayItemId);
+        Assert.Single(server.Amazon.Requests);
+        Assert.Empty(server.Ebay.Calls);
+    }
+
+    [Fact]
+    public async Task The_owners_Amazon_sale_is_read_and_shown_and_with_the_switch_off_nothing_is_changed_anywhere()
+    {
+        var bought = DateTimeOffset.UtcNow.AddMinutes(5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+        var orders = """{"payload":{"Orders":[{"AmazonOrderId":"902-3159896-1390916","PurchaseDate":"BOUGHT","LastUpdateDate":"BOUGHT","OrderStatus":"Unshipped","BuyerInfo":{"BuyerEmail":"buyer-secret@marketplace.amazon.com","BuyerName":"Pat Buyer"},"ShippingAddress":{"Name":"Pat Buyer","AddressLine1":"1 Secret Street"}}]}}"""
+            .Replace("BOUGHT", bought);
+        const string items = """{"payload":{"AmazonOrderId":"902-3159896-1390916","OrderItems":[{"ASIN":"B08N5WRWNW","SellerSKU":"ING-TEST-001","OrderItemId":"68828574383266","Title":"Apple MacBook Air","QuantityOrdered":1,"ItemPrice":{"CurrencyCode":"USD","Amount":"549.99"}}]}}""";
+        await using var server = await GateServer.StartAsync(owner: true, consented: true, Accepted, orders, items);
+        using var owner = await server.SignInAsync(OwnerEmail);
+
+        // The submission names the eBay listing it came from. That is kept here and is not in what went to Amazon.
+        await owner.PostAsJsonAsync(AmazonSubmitEndpoints.OfferPath, new
+        {
+            asin = "B08N5WRWNW", sku = "ING-TEST-001", condition = "new_new", price = 549.99, quantity = 1,
+            title = "MacBook Air as chosen", ebayItemId = "256123456789", draftKey = "work-abc",
+        });
+        var link = Assert.Single(server.Sales.Links(1));
+        Assert.Equal(("ING-TEST-001", "256123456789", "work-abc"), (link.Sku, link.EbayItemId, link.DraftKey));
+
+        // Off until the owner says otherwise.
+        var state = await owner.GetFromJsonAsync<JsonElement>("/api/amazon/stock-sync");
+        Assert.False(state.GetProperty("enabled").GetBoolean());
+        Assert.Equal("Keep eBay and Amazon stock in step", state.GetProperty("label").GetString());
+
+        var response = await owner.PostAsync("/api/amazon/sales/refresh", null);
+        var text = await response.Content.ReadAsStringAsync();
+        var refreshed = JsonDocument.Parse(text).RootElement;
+
+        Assert.Equal("ok", refreshed.GetProperty("read").GetProperty("status").GetString());
+        var sale = Assert.Single(refreshed.GetProperty("sales").EnumerateArray());
+        Assert.Equal("ING-TEST-001", sale.GetProperty("sku").GetString());
+        Assert.Equal("MacBook Air as chosen", sale.GetProperty("title").GetString());
+        Assert.Equal(549.99m, sale.GetProperty("itemPrice").GetDecimal());
+        Assert.Equal("Unshipped", sale.GetProperty("amazonStatus").GetString());
+        Assert.Equal("256123456789", sale.GetProperty("ebayItemId").GetString());
+        Assert.Equal("off", sale.GetProperty("stock").GetProperty("outcome").GetString());
+        Assert.Equal("Sold on Amazon. Stock sync is off, so your eBay listing was not changed.", sale.GetProperty("stock").GetProperty("line").GetString());
+        foreach (var secret in new[] { "Pat Buyer", "Secret Street", "buyer-secret" }) Assert.DoesNotContain(secret, text);
+
+        // One submission (the stub), then two reads. No write of any kind followed the sale.
+        Assert.Equal([HttpMethod.Put, HttpMethod.Get, HttpMethod.Get], server.Amazon.Requests.Select(r => r.Method));
+        Assert.Empty(server.Ebay.Calls);
+
+        // The stored view asks Amazon nothing.
+        var stored = await owner.GetFromJsonAsync<JsonElement>("/api/amazon/sales");
+        Assert.Single(stored.GetProperty("sales").EnumerateArray());
+        Assert.Equal("https://www.ebay.com/itm/256123456789", stored.GetProperty("links")[0].GetProperty("ebayUrl").GetString());
+        Assert.Equal(3, server.Amazon.Requests.Count);
+    }
+
+    [Fact]
+    public async Task The_switch_moves_only_when_the_owner_says_which_way()
+    {
+        await using var server = await GateServer.StartAsync(owner: true, consented: true);
+        using var owner = await server.SignInAsync(OwnerEmail);
+
+        var unsaid = await (await owner.PostAsJsonAsync("/api/amazon/stock-sync", new { })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("bad_request", unsaid.GetProperty("status").GetString());
+        Assert.False(server.Sales.SyncEnabled(1));
+
+        var on = await (await owner.PostAsJsonAsync("/api/amazon/stock-sync", new { enabled = true })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(on.GetProperty("enabled").GetBoolean());
+        Assert.True(server.Sales.SyncEnabled(1));
+
+        var off = await (await owner.PostAsJsonAsync("/api/amazon/stock-sync", new { enabled = false })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(off.GetProperty("enabled").GetBoolean());
+        Assert.False(server.Sales.SyncEnabled(1));
+        Assert.Empty(server.Amazon.Requests);
+        Assert.Empty(server.Ebay.Calls);
+    }
+
+    [Fact]
+    public async Task A_link_can_only_be_made_for_a_sku_the_owner_submitted_from_this_app()
+    {
+        await using var server = await GateServer.StartAsync(owner: true, consented: true, Accepted);
+        using var owner = await server.SignInAsync(OwnerEmail);
+        await owner.PostAsJsonAsync(AmazonSubmitEndpoints.OfferPath, new
+        {
+            asin = "B08N5WRWNW", sku = "ING-TEST-001", condition = "new_new", price = 549.99, quantity = 1, draftKey = "work-abc",
+        });
+
+        var foreign = await (await owner.PostAsJsonAsync("/api/amazon/links", new { sku = "SOMEONE-ELSES", ebayItemId = "256123456789" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("blocked", foreign.GetProperty("status").GetString());
+
+        // The draft went up on eBay: the app says which item it became.
+        var attached = await (await owner.PostAsJsonAsync("/api/amazon/links", new { draftKey = "work-abc", ebayItemId = "256123456789" }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, attached.GetProperty("changed").GetInt32());
+
+        var link = Assert.Single(server.Sales.Links(1));
+        Assert.Equal(("ING-TEST-001", "256123456789"), (link.Sku, link.EbayItemId));
+        Assert.Single(server.Amazon.Requests);   // the submission; linking sent nothing
     }
 
     [Fact]
@@ -429,6 +573,22 @@ public class AmazonOwnerGateTests
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
+    /// <summary>Stands in for eBay in the stock sync. Records what it was asked; nothing leaves the process.</summary>
+    private sealed class RecordingEbay : IStockSyncEbay
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task<IReadOnlyDictionary<string, EbayStock>> ActiveAsync(CancellationToken ct)
+        {
+            Calls.Add("read");
+            return Task.FromResult<IReadOnlyDictionary<string, EbayStock>>(new Dictionary<string, EbayStock>());
+        }
+
+        public Task SetQuantityAsync(EbayStock listing, int quantity) { Calls.Add($"set {listing.ItemId} {quantity}"); return Task.CompletedTask; }
+
+        public Task EndAsync(string itemId) { Calls.Add($"end {itemId}"); return Task.CompletedTask; }
+    }
+
     private sealed class GateServer(WebApplication app, string root, StubAmazon amazon) : IAsyncDisposable
     {
         private readonly List<HttpClient> _clients = [];
@@ -437,6 +597,8 @@ public class AmazonOwnerGateTests
         public IAmazonConsent Consent => app.Services.GetRequiredService<IAmazonConsent>();
         public AmazonOptions Options => app.Services.GetRequiredService<AmazonOptions>();
         public AmazonListingStore Listings => app.Services.GetRequiredService<AmazonListingStore>();
+        public AmazonSalesStore Sales => app.Services.GetRequiredService<AmazonSalesStore>();
+        public RecordingEbay Ebay => (RecordingEbay)app.Services.GetRequiredService<IStockSyncEbay>();
 
         /// <param name="owner">Whether Credentials:AmazonOwnerUserId names the first account.</param>
         /// <param name="consented">Whether that owner has already agreed to production.</param>
@@ -484,8 +646,15 @@ public class AmazonOwnerGateTests
             builder.Services.AddSingleton<AmazonListingSubmitService>();
             builder.Services.AddSingleton<AmazonListingStore>();
             builder.Services.AddSingleton<AmazonListingsService>();
+            builder.Services.AddSingleton<EarningsStore>();
+            builder.Services.AddSingleton<WorkRecoveryStore>();
+            builder.Services.AddSingleton<AmazonSalesStore>();
+            builder.Services.AddSingleton<AmazonSalesService>();
+            builder.Services.AddSingleton<IStockSyncEbay>(new RecordingEbay());
+            builder.Services.AddSingleton<StockSyncService>();
 
             var app = builder.Build();
+            app.Services.GetRequiredService<AmazonSalesService>().Wait = (_, _) => Task.CompletedTask;
             HostedAuth.UseSignedInUser(app, hosted: true);
             HostedAuth.RequireSignIn(app, hosted: true);
             HostedAuth.MapAccountEndpoints(app, hosted: true);
@@ -498,6 +667,7 @@ public class AmazonOwnerGateTests
             AmazonCatalogEndpoints.Map(app);
             AmazonSellabilityEndpoints.Map(app);
             AmazonListingsEndpoints.Map(app);
+            AmazonStockSyncEndpoints.Map(app);
 
             // Shaped like the real /api/setup/save: the same first line, then the same store.
             app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, HttpContext http) =>
