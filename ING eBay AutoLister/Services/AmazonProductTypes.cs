@@ -86,6 +86,21 @@ public static class AmazonDefinitionsApi
         return path;
     }
 
+    /// <summary>
+    /// Ask Amazon which product types fit a whole product title (<c>itemName</c>).
+    /// </summary>
+    /// <remarks>
+    /// Amazon's own recommendation for a title, as opposed to a keyword search. The two parameters
+    /// cannot be sent together.
+    /// </remarks>
+    public static string ItemNamePath(string itemName, string marketplaceId, string locale = DefaultLocale)
+    {
+        var path = $"{Root}?marketplaceIds={Uri.EscapeDataString(marketplaceId ?? "")}" +
+                   $"&itemName={Uri.EscapeDataString((itemName ?? "").Trim())}";
+        if (!string.IsNullOrWhiteSpace(locale)) path += $"&locale={Uri.EscapeDataString(locale)}";
+        return path;
+    }
+
     /// <summary>The words of a query, in order, with duplicates and punctuation dropped.</summary>
     public static List<string> Keywords(string? query)
     {

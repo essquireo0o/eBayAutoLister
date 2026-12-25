@@ -71,8 +71,20 @@ public sealed class AmazonProductTypeService(
     /// <summary>
     /// The product types Amazon offers for a seller's words, and the one this app would use.
     /// </summary>
+    public Task<AmazonProductTypeSearchResult> SearchAsync(
+        string query, CancellationToken cancellationToken = default) =>
+        SearchAsync(query, byItemName: false, cancellationToken);
+
+    /// <summary>
+    /// The same search, optionally asked as "which product types fit this product title".
+    /// </summary>
+    /// <remarks>
+    /// By title, Amazon's order is its recommendation and nothing is chosen here: a whole title
+    /// shares too few words with any one product type name for the chooser to mean anything, and the
+    /// seller picks from the list either way.
+    /// </remarks>
     public async Task<AmazonProductTypeSearchResult> SearchAsync(
-        string query, CancellationToken cancellationToken = default)
+        string query, bool byItemName, CancellationToken cancellationToken = default)
     {
         var result = new AmazonProductTypeSearchResult { Query = query ?? "" };
 
@@ -90,7 +102,9 @@ public sealed class AmazonProductTypeService(
             return result;
         }
 
-        var path = AmazonDefinitionsApi.SearchPath(query, amazon.Options.MarketplaceId);
+        var path = byItemName
+            ? AmazonDefinitionsApi.ItemNamePath(query, amazon.Options.MarketplaceId)
+            : AmazonDefinitionsApi.SearchPath(query, amazon.Options.MarketplaceId);
 
         string body;
         int status;
@@ -133,6 +147,8 @@ public sealed class AmazonProductTypeService(
             result.Message = $"Amazon has no product type matching \"{query}\" in this marketplace.";
             return result;
         }
+
+        if (byItemName) return result;
 
         result.Chosen = AmazonProductTypeChooser.Choose(query, result.Candidates);
 

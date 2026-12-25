@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_twenty_five_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_twenty_nine_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -419,10 +419,18 @@ public class HostedEndpointAuditTests : IDisposable
         // caps, zoom, preview, preview-stream, photo, video) — eight more, same token-as-credential rule.
         // The RevenueCat webhook (2026-12-22): /api/revenuecat/webhook. RevenueCat cannot sign in; the
         // endpoint is closed by a secret Authorization header compared in constant time instead.
+        // Photos for Amazon (2026-12-22): /amazon-photo/{name}. Amazon downloads a product photo with no
+        // session, so the 64-hex-character name is the credential; only a stored JPEG or PNG is served,
+        // for 14 days, and nothing lists the folder. Making a link is owner-only. See AmazonPhotoLinks.
+        // A seller's own Amazon account (2026-12-22): /api/amazon/connect/go, /login and /return. They are
+        // loaded by the seller's browser on the way to and from Seller Central, which has no session here.
+        // Each is closed by a state this server signed for one user (and, coming back, by the cookie the
+        // same browser set out with); all three answer "not available" unless Amazon:SellerConnect is on.
+        // See AmazonSellerConnect.
         // Sign in with Apple (2026-12-25): /api/auth/apple. It is a sign-in, so it cannot require one; it is
         // closed by an identity token Apple signed for this app, and carries the sign-in endpoint's rate limit
         // and antiforgery check.
-        Assert.Equal(25, open);
+        Assert.Equal(29, open);
     }
 
     /// <summary>

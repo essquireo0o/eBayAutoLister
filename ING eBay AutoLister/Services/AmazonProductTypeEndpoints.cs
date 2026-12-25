@@ -64,7 +64,7 @@ public static class AmazonProductTypeEndpoints
                 },
                 definition = answer.Definition is null ? null : Describe(answer.Definition),
             });
-        });
+        }).AmazonOwnerOnly();
 
         // One named product type, for when the seller has picked from the candidates themselves.
         app.MapGet(DefinitionPath, async (
@@ -75,7 +75,7 @@ public static class AmazonProductTypeEndpoints
                 productType, Requirements(requirements), AmazonDefinitionsApi.DefaultLocale, cancellationToken);
 
             return Results.Ok(Describe(definition));
-        });
+        }).AmazonOwnerOnly();
 
         // The same thing as text. Exists because the required-attribute list is something an
         // operator reads to decide whether this works at all, and reading it as JSON is a chore.
@@ -91,7 +91,7 @@ public static class AmazonProductTypeEndpoints
                 : $"{definition.Status}: {definition.Message}";
 
             return Results.Text(text, "text/plain");
-        });
+        }).AmazonOwnerOnly();
     }
 
     /// <summary>

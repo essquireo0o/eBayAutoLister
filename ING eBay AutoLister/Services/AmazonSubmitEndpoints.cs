@@ -31,32 +31,55 @@ public static class AmazonSubmitEndpoints
 
     public static void Map(WebApplication app)
     {
+        // Every route here acts on, or reads from, one seller account. On the hosted build that is
+        // the owner's and nobody else's — see AmazonAccess.
         // (a) An offer on a product Amazon's catalogue already has. The common case.
+        // Each submission that is sent is also written to this app's own record (AmazonListingRecorder),
+        // which is what "Your listings" is built from.
         app.MapPost(OfferPath, async (
-            AmazonOfferRequest request, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await submit.SubmitOfferAsync(request, cancellationToken))));
+            AmazonOfferRequest request, AmazonListingSubmitService submit, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var submission = await submit.SubmitOfferAsync(request, cancellationToken);
+            AmazonListingRecorder.Offer(context, request, submission);
+            AmazonLinkRecorder.Note(context, submission, request.Sku, request.EbayItemId, request.DraftKey);
+            return Results.Ok(Describe(submission));
+        }).AmazonOwnerOnly();
 
         app.MapPost(OfferReportPath, async (
-            AmazonOfferRequest request, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Text(
-                AmazonSubmissionReport.Describe(await submit.SubmitOfferAsync(request, cancellationToken)),
-                "text/plain"));
+            AmazonOfferRequest request, AmazonListingSubmitService submit, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var submission = await submit.SubmitOfferAsync(request, cancellationToken);
+            AmazonListingRecorder.Offer(context, request, submission);
+            AmazonLinkRecorder.Note(context, submission, request.Sku, request.EbayItemId, request.DraftKey);
+            return Results.Text(AmazonSubmissionReport.Describe(submission), "text/plain");
+        }).AmazonOwnerOnly(AmazonAccess.Reply.Text);
 
         // (b) A whole new catalogue product, from the draft the AI wrote.
         app.MapPost(ProductPath, async (
-            AmazonProductSubmitRequest request, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await submit.SubmitProductAsync(request, cancellationToken))));
+            AmazonProductSubmitRequest request, AmazonListingSubmitService submit, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var submission = await submit.SubmitProductAsync(request, cancellationToken);
+            AmazonListingRecorder.Product(context, request, submission);
+            AmazonLinkRecorder.Note(context, submission, request.Sku, request.EbayItemId, request.DraftKey);
+            return Results.Ok(Describe(submission));
+        }).AmazonOwnerOnly();
 
         // What became of it. The only call that can answer "did it work?".
         app.MapGet(StatePath, async (
-            string? sku, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Ok(Describe(await submit.GetStateAsync(sku ?? "", cancellationToken))));
+            string? sku, AmazonListingSubmitService submit, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var state = await submit.GetStateAsync(sku ?? "", cancellationToken);
+            AmazonListingRecorder.State(context, state);
+            return Results.Ok(Describe(state));
+        }).AmazonOwnerOnly();
 
         app.MapGet(StateReportPath, async (
-            string? sku, AmazonListingSubmitService submit, CancellationToken cancellationToken) =>
-            Results.Text(
-                AmazonSubmissionReport.Describe(await submit.GetStateAsync(sku ?? "", cancellationToken)),
-                "text/plain"));
+            string? sku, AmazonListingSubmitService submit, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var state = await submit.GetStateAsync(sku ?? "", cancellationToken);
+            AmazonListingRecorder.State(context, state);
+            return Results.Text(AmazonSubmissionReport.Describe(state), "text/plain");
+        }).AmazonOwnerOnly(AmazonAccess.Reply.Text);
     }
 
     /// <summary>

@@ -149,7 +149,8 @@ public static class AmazonListingMapper
         AmazonProductTypeDefinition definition,
         string marketplaceId = "",
         string sandboxNotice = "",
-        IReadOnlyDictionary<string, string>? sellerAnswers = null)
+        IReadOnlyDictionary<string, string>? sellerAnswers = null,
+        AmazonFillOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(listing);
         ArgumentNullException.ThrowIfNull(definition);
@@ -180,7 +181,7 @@ public static class AmazonListingMapper
         var context = new DraftFacts(listing, sellerAnswers);
 
         foreach (var attribute in definition.Attributes)
-            fill.Attributes.Add(FillOne(attribute, context, fill.MarketplaceId));
+            fill.Attributes.Add(FillOne(attribute, context, fill.MarketplaceId, options ?? new AmazonFillOptions()));
 
         // The either/or requirements, resolved AFTER every attribute has been attempted — the
         // question is about the group, and it cannot be answered one member at a time.
@@ -197,7 +198,7 @@ public static class AmazonListingMapper
     // ── One attribute ─────────────────────────────────────────────────────────
 
     private static AmazonFilledAttribute FillOne(
-        AmazonAttribute attribute, DraftFacts facts, string marketplaceId)
+        AmazonAttribute attribute, DraftFacts facts, string marketplaceId, AmazonFillOptions options)
     {
         var filled = new AmazonFilledAttribute
         {
@@ -210,6 +211,7 @@ public static class AmazonListingMapper
             SelectionOnly         = attribute.SelectionOnly,
             AcceptedValues        = [.. attribute.Values],
             AcceptedLabels        = [.. attribute.ValueLabels],
+            Schema                = attribute,
         };
 
         // Amazon sets these itself and rejects a seller who sets them. Not a gap.
@@ -238,6 +240,40 @@ public static class AmazonListingMapper
         facts.SellerAnswers.TryGetValue(attribute.Name, out var stated);
         var answered = filled.SellerAnswerable && !string.IsNullOrWhiteSpace(stated);
 
+        // An optional attribute the seller chose to leave off. Checked after their own answer, so
+        // answering it and omitting it at once resolves to the answer.
+        if (!answered && !attribute.IsRequiredSomehow &&
+            options.Omit.Contains(attribute.Name, StringComparer.Ordinal))
+        {
+            filled.State = AmazonFillState.Empty;
+            filled.Note  = "Left off at your request.";
+            return filled;
+        }
+
+        // A composite the seller answered part by part: "item_weight.value" and "item_weight.unit".
+        // The same standing as a single answer above — a person stating it, not this app concluding
+        // it — and put through the schema's own sub-fields, so a unit Amazon does not publish or a
+        // missing required part is refused here rather than at Amazon.
+        if (attribute.Children.Count > 0 && AmazonSellerParts.Any(attribute, facts.SellerAnswers))
+        {
+            var built = AmazonSellerParts.Build(attribute, facts.SellerAnswers);
+            filled.Source = SellerAnswerSource;
+            filled.Values = [built.Display];
+
+            if (built.Node is null)
+            {
+                filled.State = built.Incomplete && attribute.IsRequiredSomehow
+                    ? Unfilled(attribute) : AmazonFillState.InvalidValue;
+                filled.Note = built.Problem;
+                return filled;
+            }
+
+            var entry = Envelope(attribute, built.Node, marketplaceId);
+            filled.State   = AmazonFillState.Filled;
+            filled.Payload = attribute.RawType == "array" ? new JsonArray(entry) : entry;
+            return filled;
+        }
+
         if (!answered && NeverInvent.TryGetValue(attribute.Name, out var refusal))
         {
             filled.State = Unfilled(attribute);
@@ -245,11 +281,24 @@ public static class AmazonListingMapper
             return filled;
         }
 
+        // One answer per line where Amazon takes several (feature lines, select-all-that-apply).
         var found = answered
-            ? [new DraftValue { Text = stated!.Trim(), Source = SellerAnswerSource }]
+            ? (attribute.MultiSelect ? stated!.Split('\n') : [stated!])
+                .Select(line => line.Trim()).Where(line => line.Length > 0)
+                .Select(line => new DraftValue { Text = line, Source = SellerAnswerSource })
+                .ToList()
             : AmazonDraftReader.Read(attribute, facts);
         if (found.Count == 0)
         {
+            // Photos that travel separately are not a gap in this submission. Nothing stands in
+            // for them; the attribute simply is not in the payload.
+            if (options.DeferPhotos && AmazonSellerParts.IsPhoto(attribute.Name))
+            {
+                filled.State = AmazonFillState.Deferred;
+                filled.Note  = "Photos are sent in the next step.";
+                return filled;
+            }
+
             filled.State = Unfilled(attribute);
             filled.Note  = AmazonDraftReader.WhyNothing(attribute, facts);
             return filled;
@@ -384,7 +433,7 @@ public static class AmazonListingMapper
     }
 
     /// <summary>A string as the JSON type the schema declares, or null when it is not one.</summary>
-    private static JsonNode? ToNode(string text, string type) => type switch
+    internal static JsonNode? ToNode(string text, string type) => type switch
     {
         "integer" => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)
             ? JsonValue.Create(i) : null,
@@ -510,6 +559,13 @@ public static class AmazonListingMapper
         var stated = fill.Attributes.Count(a => a.IsFilled && a.Source == SellerAnswerSource);
         var byHand = stated == 0 ? ""
             : $" ({stated} of them answered by you, not read off the draft)";
+
+        // Said apart: "all filled" over a photo that has not been sent would be untrue.
+        var deferred = fill.Attributes.Count(a => a.Required && a.State == AmazonFillState.Deferred);
+
+        if (fill.CanSubmit && deferred > 0)
+            return $"Ready: {done} of {required} required attributes for {product} are filled{byHand}, " +
+                   "and the photos are sent in the next step.";
 
         if (fill.CanSubmit)
             return $"Ready: all {required} of Amazon's required attributes for {product} are filled" +

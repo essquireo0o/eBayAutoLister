@@ -81,6 +81,7 @@ public static class HostedAuth
     public const string AppleApi   = "/api/auth/apple";
     public const string SignOutApi = "/api/auth/sign-out";
     public const string MeApi      = "/api/auth/me";
+    public const string DeleteAccountApi = "/api/auth/delete-account";
 
     /// <summary>
     /// Set on the 401 an API call gets when nobody is signed in. The page's JavaScript watches for
@@ -515,6 +516,46 @@ public static class HostedAuth
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Ok(new { signedOut = true });
         });
+
+        // Deleting the account, from inside the app (Apple requires it) or the web. Signed-in only,
+        // and the password is asked for again: a phone left unlocked, or a ticket lifted off a
+        // shared machine, must not be enough to erase somebody's records. Wrong passwords count
+        // against the same lock as sign-in, so this is not a second place to guess from.
+        app.MapPost(DeleteAccountApi, async (DeleteAccountRequest body, UserStore users, SignInThrottle throttle,
+            SessionStore sessions, HttpContext context) =>
+        {
+            // Looked up here, not injected: a host that never registered it answers "not available"
+            // rather than failing to start.
+            if (context.RequestServices.GetService<AccountDeletion>() is not { } deletion)
+                return Results.Json(new { error = "Account deletion is not available on this server." }, statusCode: StatusCodes.Status404NotFound);
+            if (CurrentUserId(context) is not { } id || users.Find(id) is not { } account)
+                return Results.Json(new { error = "Sign in again to delete this account." }, statusCode: StatusCodes.Status401Unauthorized);
+
+            // The server's own account holds the shared connections. It is not deleted from a phone.
+            if (AmazonAccess.Options(context.RequestServices).OwnerId == id)
+                return Results.Json(new { error = "This is the owner account for this server. It cannot be deleted from the app." },
+                                    statusCode: StatusCodes.Status409Conflict);
+
+            var standing = throttle.Check(account.Email);
+            if (standing.Locked) return Locked(context, standing, throttle.Now);
+            if (users.Verify(account.Email, body.Password) is null)
+            {
+                throttle.RecordFailure(account.Email);
+                return Results.Json(new { error = "That password is not right. Nothing was deleted." },
+                                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            sessions.RevokeAllFor(id);
+            var result = deletion.Delete(id);
+            if (!result.Deleted)
+                return Results.Json(new { error = "The account could not be deleted. Nothing was removed." },
+                                    statusCode: StatusCodes.Status500InternalServerError);
+
+            context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("AccountDeletion")
+                .LogInformation("Account deleted: user {User}, {Rows} rows in {Tables} tables, {Folders} folders", id, result.Rows, result.Tables, result.Folders);
+            await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.Ok(new { deleted = true });
+        }).RequireRateLimiting(AuthRateLimitPolicy);
 
         // Where a page that has no antiforgery token yet goes to get one. The token is put on the
         // response by the Csrf middleware, which runs in front of this and every other endpoint;

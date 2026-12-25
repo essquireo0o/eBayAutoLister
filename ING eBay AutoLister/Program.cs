@@ -292,10 +292,15 @@ builder.Services.AddSingleton<EbayService>();
 // The Amazon half. Read from configuration at startup like the eBay registration above, and
 // SANDBOX unless something explicitly says otherwise — a wrong sandbox flag lists nothing, a wrong
 // production flag publishes to a real Selling Partner account. See AmazonOptions.
-builder.Services.AddSingleton(sp => AmazonOptions.FromCredentials(
-    sp.GetRequiredService<CredentialsStore>().Get(), builder.Configuration));
+// On the hosted build the options come from configuration alone (never from a user's row), the
+// write routes answer only Credentials__AmazonOwnerUserId, and the production agreement lives in the
+// deployment's own database where it can change without a restart. See AmazonAccess.AddAmazon.
+AmazonAccess.AddAmazon(builder);
 builder.Services.AddSingleton<AmazonService>();
 builder.Services.AddSingleton<AmazonPriceService>();   // read-only: what an item is asking on Amazon right now
+builder.Services.AddSingleton<AmazonCatalogService>(); // read-only: which Amazon product is this
+builder.Services.AddSingleton<AmazonSellabilityService>(); // read-only: may I sell it, and what are the fees
+AmazonReadLimits.AddServices(builder.Services);            // per-user allowance on the Amazon reads, and a short shared catalogue cache
 // What Amazon requires per product type. The schema cache is a singleton because it owns a folder
 // and serialises writes to it; the service is one because the cache is. See AmazonSchemaCache.
 builder.Services.AddSingleton<AmazonSchemaCache>();
@@ -303,11 +308,16 @@ builder.Services.AddSingleton<AmazonProductTypeService>();
 // The write path. Refuses outright unless this build is pointed at the sandbox — every other Amazon
 // call here is a read, and a mistaken one of these is a real listing. See AmazonSubmitGuard.
 builder.Services.AddSingleton<AmazonListingSubmitService>();
+builder.Services.AddSingleton(new AmazonPhotoLinks(dataDir));   // public copies of photos going to Amazon
+builder.Services.AddSingleton<AmazonListingStore>();          // this app's own record of what it submitted to Amazon
+builder.Services.AddSingleton<AmazonListingsService>();        // that record merged with Amazon's state; price, quantity, remove
+AmazonStockSyncEndpoints.AddServices(builder.Services);         // Amazon sales, the eBay link, and the stock sync (off until the seller turns it on)
 builder.Services.AddSingleton<ListingDatabase>();
 builder.Services.AddSingleton<ImageGenerationService>();
 builder.Services.AddSingleton<TranscriptionService>();
 builder.Services.AddSingleton<PhotoLibrary>();
 if (HostedAuth.IsHostedBuild) builder.Services.AddSingleton(new SnapWorthCaptures(dataDir));
+if (HostedAuth.IsHostedBuild) builder.Services.AddSingleton<AccountDeletion>();
 builder.Services.AddSingleton<PhotoEnhancer>();
 // The seller's phone as the photo-box camera, with the shutter still on this screen.
 // Its own listener on its own port — see PhoneCapture for why it is not a route here.
@@ -1121,8 +1131,12 @@ app.MapGet("/api/setup/fields", (CredentialsStore store) =>
 
 // A partial save: the body carries only the fields the screen that posted it owns, and anything
 // absent is left as it was (see CredentialsPatch).
-app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, OnboardingStore onboarding) =>
+app.MapPost("/api/setup/save", (CredentialsPatch body, CredentialsStore store, OnboardingStore onboarding, HttpContext http) =>
 {
+    // Hosted only: the Amazon fields are not a user's to save. Refused for everybody but the owner,
+    // and for the owner the production tick is recorded server-side instead. See AmazonAccess.
+    if (AmazonAccess.OnSetupSave(body, http) is { } notYourAmazonAccount) return notYourAmazonAccount;
+
     store.Save(body);
 
     // A new key makes the last verdict a statement about a key that is no longer here. Forgetting
@@ -5435,7 +5449,7 @@ app.MapGet("/api/earnings", (
 // natural way to use this button is to press it again.
 app.MapPost("/api/earnings/import", async (
     int? days, EarningsImportRunner runner, EarningsStore store, CostBasisStore costBasis,
-    EarningsCalculator calculator, FeeProfile feeProfile, ActionLog log, CancellationToken ct) =>
+    EarningsCalculator calculator, FeeProfile feeProfile, ActionLog log, HttpContext http, CancellationToken ct) =>
 {
     // Same gate the automatic refresh takes, so a hand-pressed import and a scheduled one can
     // never be writing the same rows at once. The manual one waits its turn rather than bailing:
@@ -5456,6 +5470,7 @@ app.MapPost("/api/earnings/import", async (
 
     log.Add("Info", $"Earnings import: {import.LinesImported} sold line(s) from {import.OrdersRead} order(s)",
         $"{import.LinesAdded} new, {import.LinesUpdated} updated, {import.MatchedToCostBasis} already have a cost basis");
+    await AmazonStockSyncEndpoints.AfterEbayImportAsync(http, ct);   // an eBay sale of an item that is also on Amazon
 
     var earnings = BuildEarnings(store, costBasis, calculator, feeProfile);
     earnings.Summary.LastImportUtc = DateTimeOffset.UtcNow;
@@ -9854,6 +9869,18 @@ AmazonListingFillEndpoints.Map(app);
 // because on Amazon it is a separate question asked minutes later — what became of either. A
 // submission that came back 200 ACCEPTED is queued, not published. See AmazonSubmissionWords.
 AmazonSubmitEndpoints.Map(app);
+AmazonProductForm.Map(app);   // a new catalogue product as a short form, for the phone
+AmazonPhotoLinkEndpoints.Map(app);   // photos Amazon can fetch: owner-only to make, public by unguessable name to read
+
+// May this user list on Amazon at all (the phone app asks before showing the button), the owner's
+// agreement that a submission may create a real listing, and the read-only search that finds the
+// ASIN an offer attaches to. See AmazonAccess and AmazonCatalogSearch.
+AmazonAccessEndpoints.Map(app);
+AmazonCatalogEndpoints.Map(app);
+AmazonSellabilityEndpoints.Map(app); // owner-only reads: listing restrictions and the fee estimate
+AmazonListingsEndpoints.Map(app);    // owner-only: the seller's Amazon listings, and changing or removing one
+AmazonStockSyncEndpoints.Map(app);   // owner-only: Amazon sales, the eBay link, and the stock sync switch
+AmazonSellerConnectEndpoints.Map(app); // a subscriber's own Amazon seller account: connect, status, disconnect (off unless Amazon:SellerConnect is true)
 #if !HOSTED
 AutoBuyEndpoints.Map(app);   // desktop only — see the Auto-Buy DI block for why
 #endif

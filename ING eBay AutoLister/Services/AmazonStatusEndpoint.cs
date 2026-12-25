@@ -62,6 +62,6 @@ public static class AmazonStatusEndpoint
                     sellerId      = !string.IsNullOrWhiteSpace(o.SellerId),
                 },
             });
-        });
+        }).AmazonOwnerOnly();
     }
 }

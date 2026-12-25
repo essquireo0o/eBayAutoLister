@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
 namespace ING_eBay_AutoLister.Services;
 
 /// <summary>
@@ -27,11 +30,26 @@ public static class AmazonConnectPage
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        app.MapGet("/amazon", (CredentialsStore store, AmazonOptions options) =>
-            Results.Content(Html(store.GetPublicFields(), options), "text/html; charset=utf-8"));
+        app.MapGet("/amazon", (HttpContext context, CredentialsStore store, AmazonOptions options) =>
+        {
+            var saved = store.GetPublicFields();
+
+            // On the hosted build the agreement is the deployment's, not a field in the caller's own
+            // row, so the tick box shows what the guard will actually read. See ServerAmazonConsent.
+            var hosted = AmazonAccess.Options(context.RequestServices).Hosted;
+            if (hosted)
+                saved.AmazonProductionConsentAt = options.ProductionConsentAt;
+
+            return Results.Content(Html(saved, options, hosted), "text/html; charset=utf-8");
+        }).AmazonOwnerOnly(AmazonAccess.Reply.Html);
     }
 
-    private static string Html(PublicFields saved, AmazonOptions live)
+    /// <param name="hosted">
+    /// True on the hosted build, where the five values come from the server's own settings and
+    /// nothing typed here could change them. The boxes are then not shown at all: only the state,
+    /// the production agreement and the connection check.
+    /// </param>
+    private static string Html(PublicFields saved, AmazonOptions live, bool hosted)
     {
         // What the RUNNING process is using, which is not the same question as what is on disk:
         // AmazonOptions is built once at startup, so a value saved here reaches Amazon on the next
@@ -39,10 +57,24 @@ public static class AmazonConnectPage
         var running = live.CanCall
             ? "This process is holding a complete Amazon configuration."
             : live.CallProblem?.Reason ?? "This process has no Amazon configuration.";
-        var stale = live.ClientId != saved.AmazonClientId
+        // Hosted has no saved copy to differ from: the running values are the server's settings.
+        var stale = !hosted && (live.ClientId != saved.AmazonClientId
                  || live.MarketplaceId != saved.AmazonMarketplaceId
                  || live.SellerId != saved.AmazonSellerId
-                 || live.Sandbox != saved.AmazonSandbox;
+                 || live.Sandbox != saved.AmazonSandbox);
+
+        var whereFrom = hosted ? "" : WhereFromCard;
+        var boxes = hosted
+            ? """
+              <div class="card" id="server-connection">The Amazon connection is set on the server. There is nothing to enter here.</div>
+              """
+            : CredentialBoxes(saved);
+        var subtitle = hosted
+            ? "The Amazon connection this site uses, and your agreement to real submissions."
+            : "Everything else is built. These are the values it has never had.";
+        var savedMessage = hosted
+            ? "Saved."
+            : "Saved. Restart the app, then use Check connection — Amazon settings are read once at startup.";
 
         return $$"""
             <!DOCTYPE html>
@@ -76,7 +108,7 @@ public static class AmazonConnectPage
               .ok{color:#7fd8a0}.bad{color:#ff9c8a}
             </style></head><body>
               <h1>Connect Amazon</h1>
-              <p class="sub">Everything else is built. These are the values it has never had.</p>
+              <p class="sub">{{subtitle}}</p>
 
               <div class="card{{(stale ? " warn" : "")}}">
                 <div class="state">Running now: {{System.Net.WebUtility.HtmlEncode(running)}}</div>
@@ -85,44 +117,9 @@ public static class AmazonConnectPage
                 </div>
               </div>
 
-              <div class="card">
-                <b>Where these come from</b>
-                <ol>
-                  <li>Seller Central &rsaquo; <b>Apps &amp; Services</b> &rsaquo; <b>Develop Apps</b>.</li>
-                  <li>Your app &rsaquo; <b>LWA credentials</b> &rsaquo; <b>View</b>: the client ID and the client
-                      secret. The secret is hidden until you click through — a collapsed disclosure is why the
-                      value recorded in 2026-08 was a sentence rather than a key.</li>
-                  <li>Same row &rsaquo; <b>Authorize</b> to grant your own app access to your own account. That
-                      hands back the <b>refresh token</b>. This app never sees your Seller Central password.</li>
-                  <li>Marketplace ID is <code>ATVPDKIKX0DER</code> for amazon.com. The seller ID is the
-                      Merchant Token under Settings &rsaquo; Account Info.</li>
-                </ol>
-              </div>
-
+              {{whereFrom}}
               <form id="f">
-                <label>Client ID <span class="hint">LWA client identifier, starts with amzn1.application-oa2-client.</span></label>
-                <input type="text" id="AmazonClientId" value="{{System.Net.WebUtility.HtmlEncode(saved.AmazonClientId)}}" autocomplete="off" spellcheck="false">
-
-                <label>Client secret <span class="hint">{{(saved.HasAmazonClientSecret ? "Saved. Leave blank to keep it." : "Not set — this is the value that has been missing.")}}</span></label>
-                <input type="text" id="AmazonClientSecret" value="" placeholder="{{(saved.HasAmazonClientSecret ? "(saved)" : "amzn1.oa2-cs.v1...")}}" autocomplete="off" spellcheck="false">
-
-                <label>Refresh token <span class="hint">{{(saved.HasAmazonRefreshToken ? "Saved. Leave blank to keep it." : "From Authorize, above. Starts with Atzr|.")}}</span></label>
-                <input type="text" id="AmazonRefreshToken" value="" placeholder="{{(saved.HasAmazonRefreshToken ? "(saved)" : "Atzr|...")}}" autocomplete="off" spellcheck="false">
-
-                <label>Marketplace ID</label>
-                <input type="text" id="AmazonMarketplaceId" value="{{System.Net.WebUtility.HtmlEncode(saved.AmazonMarketplaceId)}}" placeholder="ATVPDKIKX0DER" autocomplete="off" spellcheck="false">
-
-                <label>Seller ID <span class="hint">Merchant token.</span></label>
-                <input type="text" id="AmazonSellerId" value="{{System.Net.WebUtility.HtmlEncode(saved.AmazonSellerId)}}" autocomplete="off" spellcheck="false">
-
-                <div class="row">
-                  <input type="checkbox" id="AmazonSandbox" {{(saved.AmazonSandbox ? "checked" : "")}}>
-                  <label for="AmazonSandbox" style="margin:0">Use the sandbox
-                    <span class="hint">Leave this on to rehearse. Be aware the sandbox replays a fixed
-                      LUGGAGE dataset whatever you search for, so it can only prove the plumbing — never
-                      that a real product type is right.</span></label>
-                </div>
-
+                {{boxes}}
                 <div class="row">
                   <input type="checkbox" id="AmazonProductionConsent" {{(saved.AmazonProductionConsentAt.Length > 0 ? "checked" : "")}}>
                   <label for="AmazonProductionConsent" style="margin:0">Submissions may create real listings on my Amazon account
@@ -152,8 +149,10 @@ public static class AmazonConnectPage
                   said.textContent = 'Saving...'; said.className = '';
                   const body = {};
                   // A blank secret is "keep what is stored", never "erase it" — see CredentialsStore.Save.
-                  for (const id of ids) { const v = document.getElementById(id).value.trim(); if (v) body[id] = v; }
-                  body.AmazonSandbox = document.getElementById('AmazonSandbox').checked;
+                  // On the hosted build the five boxes and the sandbox tick are not on the page.
+                  for (const id of ids) { const el = document.getElementById(id); const v = el ? el.value.trim() : ''; if (v) body[id] = v; }
+                  const sandbox = document.getElementById('AmazonSandbox');
+                  if (sandbox) body.AmazonSandbox = sandbox.checked;
                   body.AmazonProductionConsent = document.getElementById('AmazonProductionConsent').checked;
                   try {
                     const token = await csrf();
@@ -161,7 +160,7 @@ public static class AmazonConnectPage
                     if (token) headers['X-CSRF-Token'] = token;
                     const res = await fetch('/api/setup/save', { method: 'POST', headers, body: JSON.stringify(body) });
                     if (!res.ok) throw new Error('the app refused it (' + res.status + ')');
-                    said.textContent = 'Saved. Restart the app, then use Check connection — Amazon settings are read once at startup.';
+                    said.textContent = '{{savedMessage}}';
                     said.className = 'ok';
                   } catch (err) {
                     said.textContent = 'Not saved - ' + err.message;
@@ -189,4 +188,47 @@ public static class AmazonConnectPage
             </body></html>
             """;
     }
+
+    /// <summary>Where the five values are found in Seller Central. Desktop only.</summary>
+    private const string WhereFromCard = """
+              <div class="card">
+                <b>Where these come from</b>
+                <ol>
+                  <li>Seller Central &rsaquo; <b>Apps &amp; Services</b> &rsaquo; <b>Develop Apps</b>.</li>
+                  <li>Your app &rsaquo; <b>LWA credentials</b> &rsaquo; <b>View</b>: the client ID and the client
+                      secret. The secret is hidden until you click through — a collapsed disclosure is why the
+                      value recorded in 2026-08 was a sentence rather than a key.</li>
+                  <li>Same row &rsaquo; <b>Authorize</b> to grant your own app access to your own account. That
+                      hands back the <b>refresh token</b>. This app never sees your Seller Central password.</li>
+                  <li>Marketplace ID is <code>ATVPDKIKX0DER</code> for amazon.com. The seller ID is the
+                      Merchant Token under Settings &rsaquo; Account Info.</li>
+                </ol>
+              </div>
+        """;
+
+    /// <summary>The five boxes and the sandbox tick. Desktop only: on hosted they would change nothing.</summary>
+    private static string CredentialBoxes(PublicFields saved) => $$"""
+                <label>Client ID <span class="hint">LWA client identifier, starts with amzn1.application-oa2-client.</span></label>
+                <input type="text" id="AmazonClientId" value="{{System.Net.WebUtility.HtmlEncode(saved.AmazonClientId)}}" autocomplete="off" spellcheck="false">
+
+                <label>Client secret <span class="hint">{{(saved.HasAmazonClientSecret ? "Saved. Leave blank to keep it." : "Not set — this is the value that has been missing.")}}</span></label>
+                <input type="text" id="AmazonClientSecret" value="" placeholder="{{(saved.HasAmazonClientSecret ? "(saved)" : "amzn1.oa2-cs.v1...")}}" autocomplete="off" spellcheck="false">
+
+                <label>Refresh token <span class="hint">{{(saved.HasAmazonRefreshToken ? "Saved. Leave blank to keep it." : "From Authorize, above. Starts with Atzr|.")}}</span></label>
+                <input type="text" id="AmazonRefreshToken" value="" placeholder="{{(saved.HasAmazonRefreshToken ? "(saved)" : "Atzr|...")}}" autocomplete="off" spellcheck="false">
+
+                <label>Marketplace ID</label>
+                <input type="text" id="AmazonMarketplaceId" value="{{System.Net.WebUtility.HtmlEncode(saved.AmazonMarketplaceId)}}" placeholder="ATVPDKIKX0DER" autocomplete="off" spellcheck="false">
+
+                <label>Seller ID <span class="hint">Merchant token.</span></label>
+                <input type="text" id="AmazonSellerId" value="{{System.Net.WebUtility.HtmlEncode(saved.AmazonSellerId)}}" autocomplete="off" spellcheck="false">
+
+                <div class="row">
+                  <input type="checkbox" id="AmazonSandbox" {{(saved.AmazonSandbox ? "checked" : "")}}>
+                  <label for="AmazonSandbox" style="margin:0">Use the sandbox
+                    <span class="hint">Leave this on to rehearse. Be aware the sandbox replays a fixed
+                      LUGGAGE dataset whatever you search for, so it can only prove the plumbing — never
+                      that a real product type is right.</span></label>
+                </div>
+        """;
 }
