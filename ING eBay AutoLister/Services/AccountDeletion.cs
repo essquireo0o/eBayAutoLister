@@ -3,7 +3,14 @@ using Microsoft.Data.Sqlite;
 
 namespace ING_eBay_AutoLister.Services;
 
-public sealed record DeleteAccountRequest(string? Password);
+/// <summary>What the app posts to delete an account.</summary>
+/// <param name="Password">For a password account: the password, typed again.</param>
+/// <param name="IdentityToken">
+/// For a Sign in with Apple account, which has no password: the identity token from a fresh Apple
+/// sign-in made just for this confirmation. Its <c>sub</c> must be the one the account was made with.
+/// </param>
+/// <param name="Nonce">The raw nonce for <paramref name="IdentityToken"/>, as for /api/auth/apple.</param>
+public sealed record DeleteAccountRequest(string? Password, string? IdentityToken = null, string? Nonce = null);
 
 /// <summary>What a deletion removed. Counts only, for the log and the tests.</summary>
 public sealed record AccountDeletionResult(bool Deleted, int Tables, long Rows, int Folders);
@@ -47,6 +54,13 @@ public sealed class AccountDeletion
         _perUserRoots = perUserRoots;
     }
 
+    /// <summary>
+    /// The <see cref="SignInThrottle"/> key that failed Apple delete confirmations for an account
+    /// count against. An Apple account may have no address to key on, so it is keyed on the id.
+    /// </summary>
+    public static string AppleConfirmationLockKey(long userId) =>
+        "apple-account:" + userId.ToString(CultureInfo.InvariantCulture);
+
     public AccountDeletionResult Delete(long userId)
     {
         if (userId <= UserScope.DesktopOwner) return new(false, 0, 0, 0);
@@ -58,15 +72,18 @@ public sealed class AccountDeletion
             connection.Open();
             using var transaction = connection.BeginTransaction();
 
+            // A Sign in with Apple account may have no address at all (Apple withheld it), so the
+            // row's existence is what decides, not its email.
             string? email = null;
             using (var find = connection.CreateCommand())
             {
                 find.Transaction = transaction;
-                find.CommandText = "SELECT email_normalized FROM users WHERE id = @id LIMIT 1;";
+                find.CommandText = "SELECT id, email_normalized FROM users WHERE id = @id LIMIT 1;";
                 find.Parameters.AddWithValue("@id", userId);
-                email = find.ExecuteScalar() as string;
+                using var reader = find.ExecuteReader();
+                if (!reader.Read()) return new(false, 0, 0, 0);
+                email = reader.IsDBNull(1) ? null : reader.GetString(1);
             }
-            if (email is null) return new(false, 0, 0, 0);
 
             foreach (var table in UserTables(connection, transaction))
             {
@@ -84,8 +101,10 @@ public sealed class AccountDeletion
             {
                 using var failures = connection.CreateCommand();
                 failures.Transaction = transaction;
-                failures.CommandText = "DELETE FROM sign_in_failures WHERE email_normalized = @email;";
-                failures.Parameters.AddWithValue("@email", email);
+                // And the lock an Apple account's delete confirmations count against (see HostedAuth).
+                failures.CommandText = "DELETE FROM sign_in_failures WHERE email_normalized IN (@email, @apple);";
+                failures.Parameters.AddWithValue("@email", (object?)email ?? DBNull.Value);
+                failures.Parameters.AddWithValue("@apple", AppleConfirmationLockKey(userId));
                 rows += failures.ExecuteNonQuery();
             }
 

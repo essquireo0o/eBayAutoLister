@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -520,7 +522,8 @@ public static class HostedAuth
         // Deleting the account, from inside the app (Apple requires it) or the web. Signed-in only,
         // and the password is asked for again: a phone left unlocked, or a ticket lifted off a
         // shared machine, must not be enough to erase somebody's records. Wrong passwords count
-        // against the same lock as sign-in, so this is not a second place to guess from.
+        // against the same lock as sign-in, so this is not a second place to guess from. A Sign in
+        // with Apple account, which has no password, confirms with a fresh Apple sign-in instead.
         app.MapPost(DeleteAccountApi, async (DeleteAccountRequest body, UserStore users, SignInThrottle throttle,
             SessionStore sessions, HttpContext context) =>
         {
@@ -536,13 +539,63 @@ public static class HostedAuth
                 return Results.Json(new { error = "This is the owner account for this server. It cannot be deleted from the app." },
                                     statusCode: StatusCodes.Status409Conflict);
 
-            var standing = throttle.Check(account.Email);
-            if (standing.Locked) return Locked(context, standing, throttle.Now);
-            if (users.Verify(account.Email, body.Password) is null)
+            // A Sign in with Apple account has no password (and may have no address), so it confirms
+            // with a fresh Apple sign-in instead: the token must verify exactly as on AppleApi and its
+            // subject must be the one this account was made with. Failures count against a lock keyed
+            // on the account id, so this is not a place to guess from either.
+            var appleSub = users.AppleSubjectFor(id);
+            var hasToken = !string.IsNullOrEmpty(body.IdentityToken);
+            if (appleSub is not null || hasToken)
             {
-                throttle.RecordFailure(account.Email);
-                return Results.Json(new { error = "That password is not right. Nothing was deleted." },
-                                    statusCode: StatusCodes.Status401Unauthorized);
+                var appleKey = AccountDeletion.AppleConfirmationLockKey(id);
+                var appleStanding = throttle.Check(appleKey);
+                if (appleStanding.Locked) return Locked(context, appleStanding, throttle.Now);
+
+                if (appleSub is null)
+                    return Results.Json(new { error = "This account does not use Sign in with Apple. Type its password instead. Nothing was deleted." },
+                                        statusCode: StatusCodes.Status400BadRequest);
+                if (!hasToken)
+                    return Results.Json(new { error = "Confirm with Sign in with Apple to delete this account. Nothing was deleted." },
+                                        statusCode: StatusCodes.Status401Unauthorized);
+                if (context.RequestServices.GetService<AppleIdentityVerifier>() is not { } apple)
+                    return Results.Json(new { error = "Account deletion is not available on this server." }, statusCode: StatusCodes.Status404NotFound);
+
+                var token = await apple.VerifyAsync(body.IdentityToken, body.Nonce, context.RequestAborted);
+                var log = context.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("AccountDeletion");
+                if (!token.IsValid)
+                {
+                    // Which check failed and nothing that was sent, as on AppleApi. Apple being
+                    // unreachable is not the caller's fault, so it does not count towards the lock.
+                    log?.LogWarning("Apple delete confirmation refused: {Outcome}", token.Outcome);
+                    if (token.Outcome != AppleTokenOutcome.KeysUnavailable) throttle.RecordFailure(appleKey);
+                    return Results.Json(new
+                    {
+                        error = token.Outcome switch
+                        {
+                            AppleTokenOutcome.Expired         => "That Apple sign-in has expired. Try again. Nothing was deleted.",
+                            AppleTokenOutcome.KeysUnavailable => "Apple could not be reached to check that sign-in. Try again in a moment. Nothing was deleted.",
+                            _                                 => "That Apple sign-in could not be verified. Nothing was deleted.",
+                        },
+                    }, statusCode: StatusCodes.Status401Unauthorized);
+                }
+                if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(token.Subject!), Encoding.UTF8.GetBytes(appleSub)))
+                {
+                    log?.LogWarning("Apple delete confirmation refused: SubjectMismatch");
+                    throttle.RecordFailure(appleKey);
+                    return Results.Json(new { error = "That Apple ID is not the one this account signs in with. Nothing was deleted." },
+                                        statusCode: StatusCodes.Status401Unauthorized);
+                }
+            }
+            else
+            {
+                var standing = throttle.Check(account.Email);
+                if (standing.Locked) return Locked(context, standing, throttle.Now);
+                if (users.Verify(account.Email, body.Password) is null)
+                {
+                    throttle.RecordFailure(account.Email);
+                    return Results.Json(new { error = "That password is not right. Nothing was deleted." },
+                                        statusCode: StatusCodes.Status401Unauthorized);
+                }
             }
 
             sessions.RevokeAllFor(id);

@@ -56,8 +56,13 @@ public sealed class AppleIdentityVerifier
 {
     public const string KeysUrl  = "https://appleid.apple.com/auth/keys";
     public const string Issuer   = "https://appleid.apple.com";
-    /// <summary>The Snapraisal app's bundle id, which is what Apple puts in <c>aud</c> for a native app.</summary>
-    public const string Audience = "com.ingmining.snapraisal";
+    /// <summary>
+    /// The Snapraisal app's bundle id, which is what Apple puts in <c>aud</c> for a native app. It is
+    /// <c>com.inglisting.snapworth</c>, the identifier registered in App Store Connect (Apple ID 6850348047),
+    /// kept from before the rename. Not <c>com.ingmining.snapraisal</c>: that prefix names only the
+    /// subscription products.
+    /// </summary>
+    public const string Audience = "com.inglisting.snapworth";
 
     /// <summary>How long Apple's keys are used before they are asked for again.</summary>
     public static readonly TimeSpan KeyLifetime = TimeSpan.FromHours(24);

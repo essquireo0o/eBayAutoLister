@@ -254,6 +254,20 @@ public sealed class UserStore
         return reader.Read() ? Read(reader) : null;
     }
 
+    /// <summary>
+    /// Apple's subject for an account made through Sign in with Apple, or null for a password account
+    /// (or no account). Used to confirm that a fresh Apple sign-in belongs to this account before it
+    /// is deleted. A credential-like value: never log it.
+    /// </summary>
+    public string? AppleSubjectFor(long id)
+    {
+        using var connection = OpenConnection();
+        using var select = connection.CreateCommand();
+        select.CommandText = "SELECT apple_sub FROM users WHERE id = @id LIMIT 1;";
+        select.Parameters.AddWithValue("@id", id);
+        return select.ExecuteScalar() is string sub && sub.Length > 0 ? sub : null;
+    }
+
     /// <summary>The account for a typed address, matched case- and whitespace-insensitively.</summary>
     public UserAccount? FindByEmail(string? email)
     {

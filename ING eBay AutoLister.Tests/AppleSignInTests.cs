@@ -317,6 +317,110 @@ public class AppleSignInTests
         Assert.Single(ids, r => r.Created);
     }
 
+    // ── Deleting an Apple account (App Store guideline 5.1.1(v)) ─────────────────────────────
+
+    [Fact]
+    public async Task An_apple_account_with_no_address_is_deleted_by_a_fresh_apple_sign_in_for_the_same_subject()
+    {
+        await using var server = await StartAsync();
+        var noAddress = Apple.Token(c => { c.Remove("email"); c.Remove("email_verified"); });
+        var id = await UserIdAsync(await server.AppleAsync(noAddress));
+
+        var response = await server.DeleteAsync(new { identityToken = noAddress, nonce = Nonce });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null(server.Users.Find(id));
+        Assert.Null(server.Users.AppleSubjectFor(id));
+        // The session went with it, and the same Apple ID now starts over with a new, empty account.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync(HostedAuth.MeApi)).StatusCode);
+        Assert.NotEqual(id, await UserIdAsync(await server.AppleAsync(noAddress)));
+    }
+
+    [Fact]
+    public async Task A_different_apple_id_does_not_delete_the_account()
+    {
+        await using var server = await StartAsync();
+        var id = await UserIdAsync(await server.AppleAsync(Apple.Token()));
+
+        var response = await server.DeleteAsync(new { identityToken = Apple.Token(c => c["sub"] = "somebody-else"), nonce = Nonce });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains("not the one this account signs in with", await response.Content.ReadAsStringAsync());
+        Assert.NotNull(server.Users.Find(id));
+    }
+
+    [Theory]
+    [InlineData("wrong-nonce", false, false)]
+    [InlineData(Nonce, true, false)]
+    [InlineData(Nonce, false, true)]
+    public async Task An_apple_confirmation_that_does_not_verify_deletes_nothing(string nonce, bool wrongAudience, bool expired)
+    {
+        await using var server = await StartAsync();
+        var id = await UserIdAsync(await server.AppleAsync(Apple.Token()));
+
+        var token = Apple.Token(c =>
+        {
+            if (wrongAudience) c["aud"] = "com.ingmining.snapraisal";
+            if (expired) c["exp"] = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeSeconds();
+        });
+        var response = await server.DeleteAsync(new { identityToken = token, nonce });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains("Nothing was deleted", await response.Content.ReadAsStringAsync());
+        Assert.NotNull(server.Users.Find(id));
+    }
+
+    [Fact]
+    public async Task An_apple_account_is_not_deleted_by_a_password_or_by_nothing()
+    {
+        await using var server = await StartAsync();
+        var id = await UserIdAsync(await server.AppleAsync(Apple.Token()));
+
+        var blank = await server.DeleteAsync(new { password = "" });
+        var typed = await server.DeleteAsync(new { password = "a-long-enough-password" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, blank.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, typed.StatusCode);
+        Assert.Contains("Sign in with Apple", await typed.Content.ReadAsStringAsync());
+        Assert.NotNull(server.Users.Find(id));
+    }
+
+    [Fact]
+    public async Task A_password_account_cannot_be_deleted_with_an_apple_token_but_still_can_with_its_password()
+    {
+        await using var server = await StartAsync();
+        var signUp = await server.Client.PostAsJsonAsync(HostedAuth.SignUpApi,
+            new { email = "pat@example.com", password = "a-long-enough-password", name = "Pat" });
+        signUp.EnsureSuccessStatusCode();
+        // Signing up does not sign in (see the sign-up endpoint), so sign in.
+        (await server.Client.PostAsJsonAsync(HostedAuth.SignInApi,
+            new { email = "pat@example.com", password = "a-long-enough-password" })).EnsureSuccessStatusCode();
+        var id = server.Users.FindByEmail("pat@example.com")!.Id;
+
+        var withApple = await server.DeleteAsync(new { identityToken = Apple.Token(), nonce = Nonce });
+        Assert.Equal(HttpStatusCode.BadRequest, withApple.StatusCode);
+        Assert.NotNull(server.Users.Find(id));
+
+        var withPassword = await server.DeleteAsync(new { password = "a-long-enough-password" });
+        Assert.Equal(HttpStatusCode.OK, withPassword.StatusCode);
+        Assert.Null(server.Users.Find(id));
+    }
+
+    [Fact]
+    public async Task Repeated_bad_apple_confirmations_lock_deletion_even_for_the_right_apple_id()
+    {
+        await using var server = await StartAsync();
+        var id = await UserIdAsync(await server.AppleAsync(Apple.Token()));
+        var wrong = Apple.Token(c => c["sub"] = "somebody-else");
+
+        for (var i = 0; i < SignInThrottle.MaxFailures; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await server.DeleteAsync(new { identityToken = wrong, nonce = Nonce })).StatusCode);
+
+        var right = await server.DeleteAsync(new { identityToken = Apple.Token(), nonce = Nonce });
+        Assert.Equal(HttpStatusCode.TooManyRequests, right.StatusCode);
+        Assert.NotNull(server.Users.Find(id));
+    }
+
     // ── Plumbing ─────────────────────────────────────────────────────────────────────────────
 
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
@@ -348,7 +452,7 @@ public class AppleSignInTests
             var claims = new Dictionary<string, object>
             {
                 ["iss"] = "https://appleid.apple.com",
-                ["aud"] = "com.ingmining.snapraisal",
+                ["aud"] = "com.inglisting.snapworth",
                 ["exp"] = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds(),
                 ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 ["sub"] = Sub,
@@ -381,6 +485,7 @@ public class AppleSignInTests
         builder.Services.AddSingleton(new SignInThrottle(db));
         builder.Services.AddSingleton(new SessionStore(db));
         builder.Services.AddSingleton(Apple.Verifier());
+        builder.Services.AddSingleton(new AccountDeletion(db, [Path.Combine(root, "drafts")]));
 
         HostedAuth.AddAccounts(builder, hosted, secureCookie: false, authRequestsPerWindow);
         var app = builder.Build();
@@ -411,6 +516,9 @@ public class AppleSignInTests
 
         public Task<HttpResponseMessage> AppleAsync(string? identityToken, string? nonce = Nonce, string? name = null) =>
             Client.PostAsJsonAsync(HostedAuth.AppleApi, new { identityToken, nonce, name });
+
+        public Task<HttpResponseMessage> DeleteAsync(object body) =>
+            Client.PostAsJsonAsync(HostedAuth.DeleteAccountApi, body);
 
         public async ValueTask DisposeAsync()
         {
