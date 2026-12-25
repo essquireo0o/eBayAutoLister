@@ -78,6 +78,7 @@ public static class HostedAuth
 
     public const string SignInApi  = "/api/auth/sign-in";
     public const string SignUpApi  = "/api/auth/sign-up";
+    public const string AppleApi   = "/api/auth/apple";
     public const string SignOutApi = "/api/auth/sign-out";
     public const string MeApi      = "/api/auth/me";
 
@@ -102,7 +103,8 @@ public static class HostedAuth
     public const string SignUpCodeSetting = "Auth:SignUpCode";
 
     /// <summary>
-    /// The rate-limiting policy carried by the sign-in and sign-up endpoints, and nothing else.
+    /// The rate-limiting policy carried by the sign-in, sign-up and Apple endpoints, which share
+    /// one budget per calling address.
     /// </summary>
     /// <remarks>
     /// <see cref="SignInThrottle"/> counts failures against one address, which stops a password
@@ -166,6 +168,11 @@ public static class HostedAuth
         // The list of sessions the server will honour, which is what makes signing out a server-side
         // act and a planted session id worthless. See SessionStore.
         builder.Services.TryAddSingleton<SessionStore>();
+
+        // Checks the identity tokens posted to AppleApi. A singleton because it holds Apple's keys.
+        builder.Services.AddHttpClient();
+        builder.Services.TryAddSingleton(sp => AppleIdentityVerifier.OverHttp(
+            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<AppleIdentityVerifier>>()));
 
         // Emails the owner when someone signs up. A no-op unless Notify:Smtp is configured, so it is
         // harmless everywhere it is not wanted. See SignupNotifier.
@@ -407,24 +414,7 @@ public static class HostedAuth
                 return Results.Json(new { error = result.Message },
                                     statusCode: StatusCodes.Status400BadRequest);
 
-            if (result.Succeeded)
-            {
-                // Tell the owner, fire-and-forget: the notification must not delay the response or
-                // fail the sign-up (SignupNotifier swallows its own errors). Behind Caddy the socket
-                // peer is the proxy, so prefer the forwarded client IP when the proxy set one.
-                //
-                // Four things go out and no more — name, address, time, IP. Nothing that identifies
-                // the session and nothing that could be used to sign in as them: the password is not
-                // in scope here, and result.User carries no token. See SignupNotifier.
-                var ip = context.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim();
-                if (string.IsNullOrWhiteSpace(ip)) ip = context.Connection.RemoteIpAddress?.ToString();
-                _ = notifier.NotifySignupAsync(result.User!.Email, ip, result.User!.Name);
-
-                // Optional service: only the hosted program registers it, so tests send nothing.
-                _ = context.RequestServices.GetService<HeyCatchEvents>()?.TrackAsync(
-                    "signup_completed", result.User!.Id.ToString(CultureInfo.InvariantCulture),
-                    context.Request.Headers["X-HeyCatch-Session-Id"].FirstOrDefault());
-            }
+            if (result.Succeeded) AnnounceSignUp(context, notifier, result.User!);
 
             // The same answer whether an account was just created or the address already had one.
             //
@@ -473,6 +463,45 @@ public static class HostedAuth
             return Results.Ok(new { email = user.Email, name = user.Name });
         }).AllowAnonymous().RequireRateLimiting(AuthRateLimitPolicy);
 
+        // Sign in with Apple, from the Snapraisal app. Sign-up and sign-in in one, because Apple's
+        // sheet does not say which it was and the person tapping it does not know either.
+        //
+        // It needs the antiforgery token exactly as the two endpoints above do, and is deliberately
+        // not a Csrf.IsMachineCaller: it hands out a session cookie, and an endpoint that does that
+        // without a token lets another site sign a visitor in to an account of its choosing.
+        app.MapPost(AppleApi, async (AppleSignInRequest body, AppleIdentityVerifier apple, UserStore users,
+            IConfiguration config, SignupNotifier notifier, ILoggerFactory logs, HttpContext context) =>
+        {
+            var token = await apple.VerifyAsync(body.IdentityToken, body.Nonce, context.RequestAborted);
+            if (!token.IsValid)
+            {
+                // Which check failed, and nothing that was sent: the token is a credential until it expires.
+                logs.CreateLogger("AppleSignIn").LogWarning("Apple sign-in refused: {Outcome}", token.Outcome);
+                return Results.Json(new
+                {
+                    error = token.Outcome switch
+                    {
+                        AppleTokenOutcome.Expired         => "That Apple sign-in has expired. Try again.",
+                        AppleTokenOutcome.KeysUnavailable => "Apple could not be reached to check that sign-in. Try again in a moment.",
+                        _                                 => "That Apple sign-in could not be verified. Try again.",
+                    },
+                }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            // A deployment that asks for a sign-up code is closed to newcomers, and arriving through
+            // Apple does not open it. Somebody who already has an account still gets in.
+            var open = string.IsNullOrWhiteSpace(config[SignUpCodeSetting]);
+            var (user, created) = users.FindOrCreateByApple(token.Subject!, token.Email, body.Name, allowCreate: open);
+            if (user is null)
+                return Results.Json(new { error = "This server is not open to new accounts." },
+                                    statusCode: StatusCodes.Status403Forbidden);
+
+            if (created) AnnounceSignUp(context, notifier, user);
+
+            await SignInAsync(context, user);
+            return Results.Ok(new { userId = user.Id, email = user.Email, name = user.Name });
+        }).AllowAnonymous().RequireRateLimiting(AuthRateLimitPolicy);
+
         // Not on the allow-list, and that is deliberate: signing out is something only a signed-in
         // session can do, and a request with no session is already in the state it is asking for.
         app.MapPost(SignOutApi, async (HttpContext context, SessionStore sessions) =>
@@ -517,6 +546,28 @@ public static class HostedAuth
                 displayName = account?.DisplayName ?? email,
             });
         });
+    }
+
+    /// <summary>
+    /// Tells the owner about a new account, fire-and-forget: it must not delay the response or fail
+    /// the sign-up (SignupNotifier swallows its own errors). Behind Caddy the socket peer is the
+    /// proxy, so the forwarded client IP is preferred when the proxy set one.
+    /// </summary>
+    /// <remarks>
+    /// Four things go out and no more — name, address, time, IP. Nothing that identifies the session
+    /// and nothing that could be used to sign in as them: neither a password nor an Apple token is
+    /// in scope here. See SignupNotifier.
+    /// </remarks>
+    private static void AnnounceSignUp(HttpContext context, SignupNotifier notifier, UserAccount user)
+    {
+        var ip = context.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim();
+        if (string.IsNullOrWhiteSpace(ip)) ip = context.Connection.RemoteIpAddress?.ToString();
+        _ = notifier.NotifySignupAsync(user.Email.Length > 0 ? user.Email : "not shared by Apple", ip, user.Name);
+
+        // Optional service: only the hosted program registers it, so tests send nothing.
+        _ = context.RequestServices.GetService<HeyCatchEvents>()?.TrackAsync(
+            "signup_completed", user.Id.ToString(CultureInfo.InvariantCulture),
+            context.Request.Headers["X-HeyCatch-Session-Id"].FirstOrDefault());
     }
 
     /// <summary>
@@ -592,9 +643,9 @@ public static class HostedAuth
 
         var sessionId = sessions.Issue(user.Id);
 
-        // Name stays the email address: it is the identity's unique handle, and things that log or
-        // key on User.Identity.Name need it to be the one that is unique. What the person is called
-        // goes in GivenName, which is a label and is not required to be unique to anybody.
+        // Name stays the email address. NameIdentifier is the unique one: an Apple account's address
+        // can be empty, or the same as a password account's, so nothing may key on Name or Email.
+        // What the person is called goes in GivenName, which is a label.
         var identity = new ClaimsIdentity(
         [
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),

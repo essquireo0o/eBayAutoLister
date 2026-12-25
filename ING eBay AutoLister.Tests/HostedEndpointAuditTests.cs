@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_twenty_four_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_twenty_five_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -419,7 +419,10 @@ public class HostedEndpointAuditTests : IDisposable
         // caps, zoom, preview, preview-stream, photo, video) — eight more, same token-as-credential rule.
         // The RevenueCat webhook (2026-12-22): /api/revenuecat/webhook. RevenueCat cannot sign in; the
         // endpoint is closed by a secret Authorization header compared in constant time instead.
-        Assert.Equal(24, open);
+        // Sign in with Apple (2026-12-25): /api/auth/apple. It is a sign-in, so it cannot require one; it is
+        // closed by an identity token Apple signed for this app, and carries the sign-in endpoint's rate limit
+        // and antiforgery check.
+        Assert.Equal(25, open);
     }
 
     /// <summary>

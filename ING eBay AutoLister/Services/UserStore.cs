@@ -5,13 +5,18 @@ namespace ING_eBay_AutoLister.Services;
 /// <summary>One signed-up person. Never carries the password hash out of <see cref="UserStore"/>.</summary>
 /// <param name="Name">
 /// What they are called, as they typed it. Empty only for an account that predates the column —
-/// see <see cref="UserStore.Initialize"/>; every account created since is required to have one.
+/// see <see cref="UserStore.Initialize"/> — or an Apple account whose name Apple did not pass on.
+/// </param>
+/// <param name="Email">
+/// Empty for an Apple account whose address Apple withheld. For an Apple account it is where to
+/// write to them and not who they are: see <see cref="UserStore.FindOrCreateByApple"/>.
 /// </param>
 public sealed record UserAccount(long Id, string Email, string Name,
                                  DateTimeOffset CreatedAt, DateTimeOffset? LastSignInAt)
 {
     /// <summary>The name when there is one, the address when there is not. What the UI should show.</summary>
-    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Email : Name;
+    public string DisplayName =>
+        !string.IsNullOrWhiteSpace(Name) ? Name : Email.Length > 0 ? Email : "Apple account";
 }
 
 /// <summary>Why a sign-up did or did not produce an account.</summary>
@@ -163,6 +168,78 @@ public sealed class UserStore
         return Find(normalized);
     }
 
+    /// <summary>
+    /// The account belonging to one Apple subject, made on the first sign-in and found on every
+    /// later one. Call only with a subject <see cref="AppleIdentityVerifier"/> has accepted.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The subject is the whole identity. If Apple's address is already on a password account here,
+    /// the two are <em>not</em> joined: that address was never proved when the password account was
+    /// made, so joining them would let anybody sign up with a stranger's address and a password of
+    /// their own, and wait for the stranger to arrive through Apple and move in.
+    /// </para>
+    /// <para>
+    /// For the same reason the address is kept in <c>email</c> only and <c>email_normalized</c> is
+    /// left null. An Apple account cannot be reached by typing an address, and does not take the
+    /// address away from somebody signing up with a password.
+    /// </para>
+    /// </remarks>
+    /// <param name="allowCreate">False when this deployment is not open to new accounts.</param>
+    /// <returns>The account, or null when there is none and one may not be made.</returns>
+    public (UserAccount? User, bool Created) FindOrCreateByApple(string appleSub, string? email, string? name,
+                                                                 bool allowCreate = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(appleSub);
+
+        var cleanEmail = Normalize(email) is null ? null : email!.Trim();
+        var cleanName  = CleanName(name) ?? string.Empty;
+        var now        = DateTimeOffset.UtcNow.ToString("O");
+
+        lock (_gate)
+        {
+            using var connection = OpenConnection();
+
+            var created = false;
+            if (allowCreate)
+            {
+                // The unique index decides, as it does in Create: a double tap is two requests.
+                using var insert = connection.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO users (email, name, apple_sub, created_at)
+                    VALUES (@email, @name, @sub, @now)
+                    ON CONFLICT(apple_sub) DO NOTHING;
+
+                    SELECT changes();
+                    """;
+                insert.Parameters.AddWithValue("@email", (object?)cleanEmail ?? DBNull.Value);
+                insert.Parameters.AddWithValue("@name", cleanName);
+                insert.Parameters.AddWithValue("@sub", appleSub);
+                insert.Parameters.AddWithValue("@now", now);
+                created = Convert.ToInt32(insert.ExecuteScalar()) > 0;
+            }
+
+            // Blanks are filled in and nothing is overwritten. Apple sends the name once, so the
+            // sign-in that carries it may not be the one that made the row.
+            using var update = connection.CreateCommand();
+            update.CommandText = """
+                UPDATE users
+                SET last_sign_in_at = @now,
+                    email = COALESCE(email, @email),
+                    name  = CASE WHEN name = '' THEN @name ELSE name END
+                WHERE apple_sub = @sub
+                RETURNING id, email, name, created_at, last_sign_in_at;
+                """;
+            update.Parameters.AddWithValue("@now", now);
+            update.Parameters.AddWithValue("@email", (object?)cleanEmail ?? DBNull.Value);
+            update.Parameters.AddWithValue("@name", cleanName);
+            update.Parameters.AddWithValue("@sub", appleSub);
+
+            using var reader = update.ExecuteReader();
+            return (reader.Read() ? Read(reader) : null, created);
+        }
+    }
+
     /// <summary>The account behind a cookie's user id, or null if the row has since been deleted.</summary>
     public UserAccount? Find(long id)
     {
@@ -222,7 +299,7 @@ public sealed class UserStore
 
     private static UserAccount Read(SqliteDataReader reader) => new(
         reader.GetInt64(0),
-        reader.GetString(1),
+        reader.IsDBNull(1) ? string.Empty : reader.GetString(1),
         reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
         DateTimeOffset.Parse(reader.GetString(3), System.Globalization.CultureInfo.InvariantCulture),
         reader.IsDBNull(4) ? null
@@ -279,19 +356,7 @@ public sealed class UserStore
 
         using var connection = OpenConnection();
         using var create = connection.CreateCommand();
-        create.CommandText = """
-            CREATE TABLE IF NOT EXISTS users (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                email            TEXT NOT NULL,
-                email_normalized TEXT NOT NULL,
-                name             TEXT NOT NULL DEFAULT '',
-                password_hash    TEXT NOT NULL,
-                created_at       TEXT NOT NULL,
-                last_sign_in_at  TEXT NULL
-            );
-
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_normalized ON users (email_normalized);
-            """;
+        create.CommandText = $"CREATE TABLE IF NOT EXISTS users ({Columns});";
         create.ExecuteNonQuery();
 
         // For the deployments that already have the table. The column is required at sign-up but
@@ -299,6 +364,76 @@ public sealed class UserStore
         // created before it and there is no name to invent for them — they read back as empty and
         // UserAccount.DisplayName falls through to the address, which is what they showed before.
         UserOwnedTable.AddColumnIfMissing(connection, "users", "name", "TEXT NOT NULL DEFAULT ''");
+        UserOwnedTable.AddColumnIfMissing(connection, "users", "apple_sub", "TEXT NULL");
+        AllowMissingEmailAndPassword(connection);
+
+        // After the rebuild, which drops the table's indexes along with the table. Both columns are
+        // null on the accounts they do not apply to, and SQLite counts no two nulls as equal.
+        using var index = connection.CreateCommand();
+        index.CommandText = """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_normalized ON users (email_normalized);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_users_apple_sub ON users (apple_sub);
+            """;
+        index.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// The users table. The address and the password are null on an Apple account, which may have
+    /// neither; <see cref="Create"/> still requires both of everybody who signs up with a form.
+    /// </summary>
+    private const string Columns = """
+
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            email            TEXT NULL,
+            email_normalized TEXT NULL,
+            name             TEXT NOT NULL DEFAULT '',
+            password_hash    TEXT NULL,
+            created_at       TEXT NOT NULL,
+            last_sign_in_at  TEXT NULL,
+            apple_sub        TEXT NULL
+
+        """;
+
+    /// <summary>
+    /// Rebuilds a table made when the address and password were NOT NULL. SQLite cannot drop that
+    /// constraint in place, so the rows are copied into a new table which takes the old one's name.
+    /// </summary>
+    /// <remarks>
+    /// One transaction, so a crash part-way leaves the old table untouched. Ids are copied as they
+    /// are — every other table points at them — and so is the AUTOINCREMENT high-water mark: without
+    /// it the id of a deleted account could be handed to the next person to sign up, along with
+    /// whatever is still filed under it.
+    /// </remarks>
+    private static void AllowMissingEmailAndPassword(SqliteConnection connection)
+    {
+        // Takes the write lock before looking, so two processes starting together cannot both decide to.
+        using var transaction = connection.BeginTransaction();
+
+        using var probe = connection.CreateCommand();
+        probe.Transaction = transaction;
+        probe.CommandText = """
+            SELECT COUNT(*) FROM pragma_table_info('users')
+            WHERE name IN ('email', 'email_normalized', 'password_hash') AND "notnull" = 1;
+            """;
+        if (Convert.ToInt32(probe.ExecuteScalar()) == 0) return;
+
+        using var rebuild = connection.CreateCommand();
+        rebuild.Transaction = transaction;
+        rebuild.CommandText = $"""
+            CREATE TABLE users_rebuilt ({Columns});
+
+            INSERT INTO users_rebuilt (id, email, email_normalized, name, password_hash, created_at, last_sign_in_at, apple_sub)
+            SELECT id, email, email_normalized, name, password_hash, created_at, last_sign_in_at, apple_sub FROM users;
+
+            DELETE FROM sqlite_sequence WHERE name = 'users_rebuilt';
+            INSERT INTO sqlite_sequence (name, seq)
+            SELECT 'users_rebuilt', seq FROM sqlite_sequence WHERE name = 'users';
+
+            DROP TABLE users;
+            ALTER TABLE users_rebuilt RENAME TO users;
+            """;
+        rebuild.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     private SqliteConnection OpenConnection()
