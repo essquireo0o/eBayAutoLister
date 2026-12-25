@@ -125,6 +125,16 @@ public static class HostedAuth
     /// <summary>The window <see cref="AuthRequestsPerWindow"/> is counted over.</summary>
     public static readonly TimeSpan AuthWindow = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// The per-connection budget on routes a guest may call (see <see cref="OpenToGuests"/>).
+    /// Snapraisal prices an item for somebody who never made an account, so the price check is
+    /// open; this is what keeps "open" from meaning "free to anybody with a loop". Generous
+    /// enough for a reseller working through a box of stock, small enough that a script runs dry.
+    /// </summary>
+    public const string GuestRateLimitPolicy = "guest-pricing";
+    public const int GuestRequestsPerWindow = 60;
+    public static readonly TimeSpan GuestWindow = TimeSpan.FromHours(1);
+
     /// <summary>True in the hosted build, false in the desktop build. The one compile-time switch.</summary>
     public static bool IsHostedBuild =>
 #if HOSTED
@@ -143,12 +153,13 @@ public static class HostedAuth
     /// session that owns an eBay account, and it must never cross a plain-HTTP hop. Only a test
     /// talking to a loopback Kestrel over http has any business setting this to false.
     /// </param>
+    /// <param name="guestRequestsPerWindow">Overrides <see cref="GuestRequestsPerWindow"/>; tests pass a small one.</param>
     /// <param name="authRequestsPerWindow">
     /// Overrides <see cref="AuthRequestsPerWindow"/>. Only a test proving the limiter fires has any
     /// business setting it — the production value is the constant.
     /// </param>
     public static void AddAccounts(WebApplicationBuilder builder, bool? hosted = null, bool? secureCookie = null,
-                                   int? authRequestsPerWindow = null)
+                                   int? authRequestsPerWindow = null, int? guestRequestsPerWindow = null)
     {
         if (!(hosted ?? IsHostedBuild)) return;
 
@@ -251,6 +262,7 @@ public static class HostedAuth
         // hand-rolled dictionary: this one already knows about windows, concurrency, leases and
         // how to say how long to wait, and none of that is worth writing again badly.
         var permits = authRequestsPerWindow ?? AuthRequestsPerWindow;
+        var guestPermits = guestRequestsPerWindow ?? GuestRequestsPerWindow;
         builder.Services.AddRateLimiter(options =>
         {
             // 429, not the framework's default 503. A 503 says the server is unwell and invites a
@@ -268,10 +280,24 @@ public static class HostedAuth
                 // Shaped like every other refusal from these endpoints, because the sign-in page
                 // reads body.error and would otherwise show its own "could not sign in" for what is
                 // actually "you have been rate limited".
+                // A guest price check that ran out is not a sign-in attempt; telling the person it
+                // was would send them looking for a password they never had.
+                var guest = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<GuestRoute>() is not null;
                 await context.HttpContext.Response.WriteAsJsonAsync(
-                    new { error = "Too many sign-in attempts from this connection. Wait a few minutes and try again." },
+                    new { error = guest
+                        ? "Too many price checks from this connection. Wait a while and try again."
+                        : "Too many sign-in attempts from this connection. Wait a few minutes and try again." },
                     cancellationToken);
             };
+
+            options.AddPolicy(GuestRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                ClientAddress(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = guestPermits,
+                    Window      = GuestWindow,
+                    QueueLimit  = 0,
+                }));
 
             options.AddPolicy(AuthRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
                 ClientAddress(context),
@@ -302,6 +328,28 @@ public static class HostedAuth
         if (hosted ?? IsHostedBuild) builder.RequireRateLimiting(AuthRateLimitPolicy);
         return builder;
     }
+
+    /// <summary>
+    /// Marks a route a guest may call: no account, or a session the server no longer honours
+    /// (expired, revoked, or minted for the old host). Put it after <c>AllowAnonymous()</c>, which
+    /// is what actually opens the route — this adds the per-connection budget, and tells
+    /// <see cref="AiQuotaGate"/> that a request with nobody signed in is expected here rather than
+    /// a mistake to refuse.
+    /// </summary>
+    /// <remarks>
+    /// A signed-in caller on the same route is still that account, metered as that account. Only
+    /// the caller with no account rides the guest budget.
+    /// </remarks>
+    public static RouteHandlerBuilder OpenToGuests(this RouteHandlerBuilder builder, bool? hosted = null)
+    {
+        builder.WithMetadata(GuestRoute.Instance);
+        if (hosted ?? IsHostedBuild) builder.RequireRateLimiting(GuestRateLimitPolicy);
+        return builder;
+    }
+
+    /// <summary>True when the request in hand is on a route marked <see cref="OpenToGuests"/>.</summary>
+    public static bool IsGuestRoute(HttpContext? context) =>
+        context?.GetEndpoint()?.Metadata.GetMetadata<GuestRoute>() is not null;
 
     /// <summary>
     /// Who to charge an auth attempt to. The socket peer, which behind the reverse proxy is the
@@ -726,4 +774,11 @@ public static class HostedAuth
     /// </remarks>
     private static bool IsBrowserNavigation(HttpRequest request) =>
         string.Equals(request.Headers["Sec-Fetch-Mode"], "navigate", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Endpoint metadata left by <see cref="HostedAuth.OpenToGuests"/>.</summary>
+public sealed class GuestRoute
+{
+    public static GuestRoute Instance { get; } = new();
+    private GuestRoute() { }
 }

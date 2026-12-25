@@ -265,6 +265,7 @@ public sealed class AiQuotaGate
     private readonly int _dailyLimit;
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<long, bool>? _unlimited;
+    private readonly Func<bool>? _guestAllowed;
 
     /// <summary>
     /// The desktop build, and any hosted deployment whose owner has turned the limit off. Nothing
@@ -281,8 +282,10 @@ public sealed class AiQuotaGate
     /// own product on their own key. Answered per call, because it is resolved from an email list
     /// in configuration and the account may not even exist yet when the gate is built.</param>
     public AiQuotaGate(AiUsageStore? usage, UserScope scope, int dailyLimit,
-                       Func<DateTimeOffset>? clock = null, Func<long, bool>? unlimited = null)
+                       Func<DateTimeOffset>? clock = null, Func<long, bool>? unlimited = null,
+                       Func<bool>? guestAllowed = null)
     {
+        _guestAllowed = guestAllowed;
         _usage      = usage;
         _scope      = scope;
         _dailyLimit = dailyLimit;
@@ -336,7 +339,13 @@ public sealed class AiQuotaGate
         var now = _now();
 
         if (_scope.OwnerId is not { } userId)
+        {
+            // A guest on a route opened to guests (HostedAuth.OpenToGuests) is expected, not an
+            // error: that route's per-connection budget is the guest's allowance, not this table,
+            // which has no account to charge.
+            if (_guestAllowed?.Invoke() == true) return;
             throw NoUser(operation, now);
+        }
 
         var day = AiUsageStore.DayOf(now);
 
@@ -373,7 +382,13 @@ public sealed class AiQuotaGate
         var now = _now();
 
         if (_scope.OwnerId is not { } userId)
+        {
+            // A guest on a route opened to guests (HostedAuth.OpenToGuests) is expected, not an
+            // error: that route's per-connection budget is the guest's allowance, not this table,
+            // which has no account to charge.
+            if (_guestAllowed?.Invoke() == true) return;
             throw NoUser(operation, now);
+        }
 
         if (_unlimited?.Invoke(userId) == true) return;
 
@@ -527,6 +542,9 @@ public static class AiQuota
             return;
         }
 
+        // Who is asking, and on which route: a guest is let through only on a route opened to guests.
+        builder.Services.AddHttpContextAccessor();
+
         // TryAdd, so a test can point the table at a scratch database. Same pattern as the users
         // table in HostedAuth.AddAccounts, and for the same reason.
         builder.Services.TryAddSingleton(sp => new AiUsageStore(sp.GetRequiredService<ListingDatabase>()));
@@ -559,11 +577,13 @@ public static class AiQuota
                                 && unlimitedEmails.Contains(UserStore.Normalize(account.Email) ?? ""))
                     : null;
 
+            var http = sp.GetService<IHttpContextAccessor>();
             return new AiQuotaGate(
                 sp.GetRequiredService<AiUsageStore>(),
                 sp.GetRequiredService<UserScope>(),
                 limit,
-                unlimited: unlimited);
+                unlimited: unlimited,
+                guestAllowed: () => HostedAuth.IsGuestRoute(http?.HttpContext));
         });
     }
 }

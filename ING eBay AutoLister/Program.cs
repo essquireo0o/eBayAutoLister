@@ -3627,6 +3627,11 @@ app.MapPost("/api/local/negotiate", (
 // A snap that disagreed with the board about the same item at the same price would mean the app has
 // two opinions and the seller has none. What is new is the two ways in and the one way out.
 
+// Open to guests (owner, 2026-12-25): Snapraisal scans, sells a subscription and prices an item for
+// somebody who never made an account, so a price check cannot require one. Before this the route sat
+// behind the sign-in gate and every guest, and every phone holding a session minted for
+// app.inglisting.com before the move to app.snapraisal.io, got 401 "sign in again". The guest budget
+// is per connection (HostedAuth.GuestRateLimitPolicy); a signed-in caller is still metered as itself.
 app.MapPost("/api/snap", async (
     SnapRequest req, ClaudeService claude, IHttpClientFactory httpFactory,
     LocalArbitrageAnalyzer arbitrage, FeeProfile feeProfile,
@@ -3839,7 +3844,7 @@ app.MapPost("/api/snap", async (
         $"{result.Call} — {result.CallLabel}; {sw.ElapsedMilliseconds}ms");
 
     return Results.Ok(result);
-});
+}).AllowAnonymous().OpenToGuests();
 
 // ── WhatsNot: what this seller has done with this product before ──────────────────────────────
 // Two local reads and no network. The rows are assembled EXACTLY as /api/restock assembles them —

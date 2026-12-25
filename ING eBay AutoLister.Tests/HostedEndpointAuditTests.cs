@@ -401,7 +401,7 @@ public class HostedEndpointAuditTests : IDisposable
     /// decision, and this is where it has to be written down.
     /// </summary>
     [Fact]
-    public void Exactly_twenty_eight_endpoints_are_open_to_somebody_who_is_not_signed_in()
+    public void Exactly_twenty_nine_endpoints_are_open_to_somebody_who_is_not_signed_in()
     {
         var open = Sources()
             .SelectMany(source => source.Split('\n'))
@@ -427,7 +427,11 @@ public class HostedEndpointAuditTests : IDisposable
         // Each is closed by a state this server signed for one user (and, coming back, by the cookie the
         // same browser set out with); all three answer "not available" unless Amazon:SellerConnect is on.
         // See AmazonSellerConnect.
-        Assert.Equal(28, open);
+        // The Snapraisal price check (2026-12-25): /api/snap. An Apple subscriber on today's App Store
+        // build has no ING account (Sign in with Apple needs a new native build), so the price check
+        // cannot require one. Per-connection budget (HostedAuth.GuestRateLimitPolicy); it reads no
+        // seller data and writes only to the shared comps database.
+        Assert.Equal(29, open);
     }
 
     /// <summary>

@@ -284,6 +284,7 @@ public sealed class LiveCompsBudget
 {
     private readonly LiveCompsUsageStore? _usage;
     private readonly UserScope _scope;
+    private readonly Func<bool>? _guestAllowed;
     private readonly int _dailyLimit;
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<long, bool>? _pro;
@@ -312,8 +313,10 @@ public sealed class LiveCompsBudget
     /// <param name="proDailyLimit">The cap a Pro account gets instead. Never below <paramref name="dailyLimit"/>.</param>
     public LiveCompsBudget(LiveCompsUsageStore? usage, UserScope scope, int dailyLimit,
                            bool enabled = true, Func<DateTimeOffset>? clock = null,
-                           Func<long, bool>? pro = null, int proDailyLimit = 0)
+                           Func<long, bool>? pro = null, int proDailyLimit = 0,
+                           Func<bool>? guestAllowed = null)
     {
+        _guestAllowed  = guestAllowed;
         _pro           = pro;
         _proDailyLimit = Math.Max(proDailyLimit, dailyLimit);
         _usage      = usage;
@@ -396,6 +399,12 @@ public sealed class LiveCompsBudget
 
         // Nobody signed in: refused. Background work has no account to charge, and picking one is
         // how a loop with no owner spends a budget nobody notices. Same rule as AiQuotaGate.
+        // The exception: a guest on a route opened to guests (HostedAuth.OpenToGuests). That route's
+        // per-connection budget is the guest's allowance; refusing here would price every guest's
+        // item from stored comps alone, which is the less accurate answer.
+        if (_scope.OwnerId is null && _guestAllowed?.Invoke() == true)
+            return new LiveCompsAllowance { Enforced = true, Limit = _dailyLimit, Allowed = true, ResetsAt = LiveCompsUsageStore.ResetAfter(now) };
+
         if (_scope.OwnerId is not { } userId)
             return new LiveCompsAllowance
             {
@@ -500,6 +509,7 @@ public static class LiveComps
 
         // TryAdd, so a test can point the tables at a scratch database. Same pattern as the users
         // table in HostedAuth.AddAccounts, and for the same reason.
+        builder.Services.AddHttpContextAccessor();
         builder.Services.TryAddSingleton(sp => new LiveCompsUsageStore(sp.GetRequiredService<ListingDatabase>()));
 
         builder.Services.AddSingleton(sp => new LiveCompsBudget(
@@ -509,6 +519,8 @@ public static class LiveComps
             // Snapraisal Pro raises the per-account cap. GetService: the desktop build registers no
             // subscriptions, so there the hook is null and the cap is the one it always was.
             pro: sp.GetService<SubscriptionEntitlements>() is { } subscribers ? subscribers.IsPro : null,
-            proDailyLimit: ProLimitFrom(builder.Configuration, limit)));
+            proDailyLimit: ProLimitFrom(builder.Configuration, limit),
+            guestAllowed: sp.GetService<IHttpContextAccessor>() is { } http
+                ? () => HostedAuth.IsGuestRoute(http.HttpContext) : null));
     }
 }
