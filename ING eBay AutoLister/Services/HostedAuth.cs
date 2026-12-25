@@ -638,6 +638,9 @@ public static class HostedAuth
                 // What to actually put on the screen: the name when there is one, the address when
                 // there is not. Decided here so every caller shows the same thing.
                 displayName = account?.DisplayName ?? email,
+                // Made through Sign in with Apple, so it has no password: the app confirms deleting it
+                // with a fresh Apple sign-in instead of a password box. A yes or no, never the subject.
+                appleAccount = id is not null && users.AppleSubjectFor(id.Value) is not null,
             });
         });
     }

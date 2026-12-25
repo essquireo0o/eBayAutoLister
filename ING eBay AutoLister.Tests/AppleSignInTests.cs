@@ -78,6 +78,8 @@ public class AppleSignInTests
 
         var me = await server.Client.GetFromJsonAsync<JsonElement>(HostedAuth.MeApi);
         Assert.Equal("Apple account", me.GetProperty("displayName").GetString());
+        Assert.True(me.GetProperty("appleAccount").GetBoolean());
+        Assert.DoesNotContain(Sub, me.GetRawText());
     }
 
     [Theory]
@@ -396,6 +398,8 @@ public class AppleSignInTests
         (await server.Client.PostAsJsonAsync(HostedAuth.SignInApi,
             new { email = "pat@example.com", password = "a-long-enough-password" })).EnsureSuccessStatusCode();
         var id = server.Users.FindByEmail("pat@example.com")!.Id;
+        var me = await server.Client.GetFromJsonAsync<JsonElement>(HostedAuth.MeApi);
+        Assert.False(me.GetProperty("appleAccount").GetBoolean());
 
         var withApple = await server.DeleteAsync(new { identityToken = Apple.Token(), nonce = Nonce });
         Assert.Equal(HttpStatusCode.BadRequest, withApple.StatusCode);
