@@ -54,6 +54,49 @@ public sealed class SnapIdentity
     /// <summary>The one thing to physically check before handing over money — the thing a photo
     /// cannot answer. "Power it on", "check for the charger", "look for a cracked heel".</summary>
     public string CheckThis { get; set; } = "";
+
+    /// <summary>A short, generic eBay search for the KIND of item (3-6 words, no model numbers or
+    /// decorative detail): "tiffany style gooseneck table lamp". The exact <see cref="Title"/> is
+    /// searched first; this is the wider net when that exact search finds no sales.</summary>
+    public string BroadSearch { get; set; } = "";
+
+    /// <summary>The model's own read of what this sells for used on eBay, low and high, in USD.
+    /// Used only when no sold search at all found a sale, so a photo always gets a value. Lenient
+    /// on the wire: a model that writes "$45" or "45" must not fail the whole identification.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(LenientMoneyConverter))]
+    public decimal? EstimateLow { get; set; }
+
+    [System.Text.Json.Serialization.JsonConverter(typeof(LenientMoneyConverter))]
+    public decimal? EstimateHigh { get; set; }
+}
+
+/// <summary>Reads a money figure written as a number, a numeric string, or "$1,200"; anything else
+/// is null rather than an exception, because one odd field must not throw away the identification
+/// it arrived with.</summary>
+public sealed class LenientMoneyConverter : System.Text.Json.Serialization.JsonConverter<decimal?>
+{
+    public override decimal? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert,
+        System.Text.Json.JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case System.Text.Json.JsonTokenType.Number:
+                return reader.TryGetDecimal(out var number) ? number : null;
+            case System.Text.Json.JsonTokenType.String:
+                var text = (reader.GetString() ?? "").Replace("$", "").Replace(",", "").Trim();
+                return decimal.TryParse(text, System.Globalization.NumberStyles.Number,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+            default:
+                reader.Skip();
+                return null;
+        }
+    }
+
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, decimal? value,
+        System.Text.Json.JsonSerializerOptions options)
+    {
+        if (value is { } v) writer.WriteNumberValue(v); else writer.WriteNullValue();
+    }
 }
 
 /// <summary>The answer. One word, one sentence, and the numbers behind them.</summary>

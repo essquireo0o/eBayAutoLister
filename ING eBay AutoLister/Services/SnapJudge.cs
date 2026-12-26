@@ -117,6 +117,39 @@ public static class SnapJudge
         return result;
     }
 
+    /// <summary>
+    /// Re-labels a result priced by the model's estimate because no sold search found a sale. The
+    /// value stays (the owner's rule: always give one), but nothing is said that only sales could
+    /// back: no BUY/PASS, no pay-up-to, no profit, no comp count. Snapraisal reads a price with no
+    /// comps as basis "estimate", so the card says Estimate on today's build without an app change.
+    /// </summary>
+    public static void MarkEstimate(SnapResult result, AiResaleEstimate estimate)
+    {
+        result.ResalePrice = estimate.Mid;
+        result.QuickSalePrice = null;
+        result.CompCount = 0;
+        result.BuyMax = null;
+        result.PayUpTo = null;
+        result.ProfitAtPayUpTo = null;
+        result.NetProfit = null;
+        result.RoiPercent = null;
+        result.Fees = null;
+        result.ShipCost = null;
+        result.Call = SnapCalls.Unknown;
+        result.CallLabel = $"ESTIMATE {Usd(estimate.Mid)}";
+        result.EvidenceTier = LocalArbitrageEvidence.Ai;
+        result.ConfidenceLevel = "Estimate";
+        var range = estimate.Low < estimate.High ? $"{Usd(estimate.Low)}–{Usd(estimate.High)}" : Usd(estimate.Mid);
+        result.EvidenceNote =
+            $"Estimated value {range}. No eBay sales matched this item, so this is an AI estimate of what " +
+            "it usually sells for used, not a sold price. Check sold listings before you pay.";
+        result.Reason = $"About {Usd(estimate.Mid)} (likely {range}). No sales matched, so this is an estimate.";
+    }
+
+    // Dollars written out, not :C — the hosted container has no culture set and prints "¤".
+    private static string Usd(decimal value) =>
+        "$" + Math.Round(value, 0, MidpointRounding.AwayFromZero).ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
+
     // No price named yet — the yard-sale case, and the one the rest of this app has never had an
     // answer for. Every board in it starts from an ask; here there isn't one, and the useful output
     // is the offer to make rather than a verdict on a number nobody has said out loud.

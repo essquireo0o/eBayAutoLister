@@ -3638,7 +3638,8 @@ app.MapPost("/api/snap", async (
     ProductNormalizer normalizer, IMarketplaceRepository marketplace, ComparableMatcher matcher,
     MarketPriceEstimator priceEstimator, SellThroughCalculator sellThroughCalc, ProfitCalculator profitCalc,
     OpportunityScoringService opportunityScorer, ConfidenceScoringService confidenceScorer,
-    LiveCompsLookup live, CredentialsStore store, LicenseService license, ActionLog log, CancellationToken ct) =>
+    LiveCompsLookup live, CredentialsStore store, LicenseService license, ActionLog log,
+    AiEstimateStore aiEstimates, CancellationToken ct) =>
 {
     if (TrialGuard(store, license) is { } blocked) return blocked;
 
@@ -3786,25 +3787,35 @@ app.MapPost("/api/snap", async (
     // spent, source down) returns at once, and a slow answer is abandoned after LiveCompsLookup.SnapWait and
     // priced from stored comps — the lookup itself carries on and files its rows for next time.
     // Vehicles are skipped: they are not priced from eBay sold comps at all.
-    if (!category.IsVehicle && live.IsAvailable && live.ShouldAttempt)
-    {
-        try
-        {
-            using var liveWait = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            liveWait.CancelAfter(LiveCompsLookup.SnapWait);
-            await live.FetchAsync(title, liveWait.Token);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            log.Add("Info", "Snap priced before the live sold lookup answered", $"\"{title}\"");
-        }
-    }
+    //
+    // One time budget covers every search below, because the phone gives up on its own clock: 15 s
+    // for a typed name, 45 s for a photo (Snapraisal src/lib/api.ts). A few seconds are kept back
+    // for the estimate at the end, so running out of time still ends in a value.
+    var snapBudget = TimeSpan.FromSeconds(inputMode == "photo" ? 32 : 11);
+    var estimateReserve = TimeSpan.FromSeconds(3);
 
-    ResalePricing? resale;
-    try
+    async Task<ResalePricing> PriceAgainstAsync(string query)
     {
+        if (!category.IsVehicle && live.IsAvailable && live.ShouldAttempt)
+        {
+            var left = snapBudget - sw.Elapsed - estimateReserve;
+            if (left > TimeSpan.FromSeconds(1))
+            {
+                try
+                {
+                    using var liveWait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    liveWait.CancelAfter(left < LiveCompsLookup.SnapWait ? left : LiveCompsLookup.SnapWait);
+                    await live.FetchAsync(query, liveWait.Token);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    log.Add("Info", "Snap priced before the live sold lookup answered", $"\"{query}\"");
+                }
+            }
+        }
+
         var analysis = await AnalyzeProductAsync(
-            title, supplierUnitCost: askWasKnown ? ask : null, quantity: 1, listingType: "FIXED_PRICE",
+            query, supplierUnitCost: askWasKnown ? ask : null, quantity: 1, listingType: "FIXED_PRICE",
             activeListingsAlreadyFetched: null, ebayForCompetitionFallback: null,
             // Never. A real Terapeak scrape is a browser page load against a logged-in session, and
             // this screen exists to answer before the person selling the thing gets bored. The
@@ -3813,7 +3824,13 @@ app.MapPost("/api/snap", async (
             normalizer, marketplace, matcher, priceEstimator, sellThroughCalc, profitCalc, feeProfile,
             opportunityScorer, confidenceScorer, log, ct);
 
-        resale = ResalePricing.From(analysis, title);
+        return ResalePricing.From(analysis, query);
+    }
+
+    ResalePricing? resale;
+    try
+    {
+        resale = await PriceAgainstAsync(title);
     }
     catch (OperationCanceledException) { throw; }
     catch (Exception ex)
@@ -3823,8 +3840,73 @@ app.MapPost("/api/snap", async (
         return FailureJson(failure);
     }
 
+    // ── Wider sold searches ──────────────────────────────────────────────────
+    // The exact name found no sales. Try the broader searches (SnapQueryLadder) while there is time;
+    // the first that finds sales prices the item, and PricedAs says which search that was.
+    if (!resale.HasPrice && !category.IsVehicle)
+    {
+        foreach (var query in SnapQueryLadder.Broader(title, identity))
+        {
+            if (sw.Elapsed > snapBudget - estimateReserve) break;
+            try
+            {
+                var wider = await PriceAgainstAsync(query);
+                if (wider.HasPrice)
+                {
+                    log.Add("Research", "Snap priced from a broader sold search", $"\"{title}\" -> \"{query}\"");
+                    resale = wider;
+                    break;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                log.Add("Warning", "Snap broader search failed", $"\"{query}\": {ex.Message}");
+            }
+        }
+    }
+
+    // ── The estimate, last ───────────────────────────────────────────────────
+    // Owner, 2026-12-26: "it needs to give an estimated value no matter what". When no sold search
+    // found a sale, the value is the model's estimate: from the photo read itself (no extra call),
+    // else from the 30-day estimate cache, else one quick text-only call. It is labelled as an
+    // estimate everywhere it shows — evidence tier "ai", no comp count, no buy advice.
+    AiResaleEstimate? estimate = null;
+    if (!resale.HasPrice)
+    {
+        if (identity is { EstimateLow: { } idLow, EstimateHigh: { } idHigh })
+        {
+            estimate = new AiResaleEstimate("snap", idLow, idHigh, identity.BroadSearch);
+        }
+        else
+        {
+            var asked = new List<AiEstimateItem> { new("snap", title, null, null) };
+            var askedAt = DateTimeOffset.UtcNow;
+            try
+            {
+                estimate = aiEstimates.Known(asked, askedAt).GetValueOrDefault("snap");
+                if (estimate is null)
+                {
+                    using var estimateWait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    estimateWait.CancelAfter(TimeSpan.FromSeconds(10));
+                    estimate = await claude.QuickEstimateAsync(title, estimateWait.Token);
+                    if (estimate is not null) aiEstimates.Save(asked, [estimate], askedAt);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                log.Add("Warning", "Snap estimate failed", $"\"{title}\": {ex.Message}");
+            }
+        }
+
+        if (estimate is { Mid: > 0m })
+            resale = ResalePricing.FromAi(title, estimate.Low, estimate.High, estimate.Basis);
+    }
+
     var row = arbitrage.Build(listing, resale, feeProfile);
     var result = SnapJudge.Build(row, askWasKnown);
+    if (estimate is { Mid: > 0m } && resale.IsAiEstimate) SnapJudge.MarkEstimate(result, estimate);
 
     result.InputMode = inputMode;
     result.SourceLabel = listing.SourceLabel;
