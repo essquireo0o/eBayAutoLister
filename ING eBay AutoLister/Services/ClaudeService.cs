@@ -1030,7 +1030,14 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
                         unmistakable. If you are inferring the model from the shape, that is 'low'.",
           "CheckThis": "the ONE thing to check before paying that the source cannot answer, in under
                         12 words. Examples: 'Power it on before you pay', 'Ask if the charger is
-                        included', 'Check the heels for cracks'. Empty string if genuinely nothing."
+                        included', 'Check the heels for cracks'. Empty string if genuinely nothing.",
+          "BroadSearch": "a SHORT generic eBay search for the kind of item, 3 to 6 words, the words
+                          a seller would put in the listing title: type + style + the noun. No
+                          model numbers, colours or decorative detail. Example: 'tiffany style
+                          gooseneck table lamp' or 'dewalt 20v cordless drill'.",
+          "EstimateLow": "number, USD: the low end of what this usually sells for used on eBay, in
+                          the condition shown. Always give a number, even for an unbranded item.",
+          "EstimateHigh": "number, USD: the high end of that range"
         }
 
         Be honest in Certainty. A confident name for the wrong product costs the seller real money;
@@ -1084,6 +1091,8 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
         identity.Model = TrimTo((identity.Model ?? "").Trim(), 60);
         identity.ConditionNote = TrimTo((identity.ConditionNote ?? "").Trim(), 120);
         identity.CheckThis = TrimTo((identity.CheckThis ?? "").Trim(), 120);
+        identity.BroadSearch = TrimTo((identity.BroadSearch ?? "").Trim(), 80);
+        (identity.EstimateLow, identity.EstimateHigh) = NormalizeRange(identity.EstimateLow, identity.EstimateHigh);
 
         var condition = (identity.Condition ?? "").Trim();
         identity.Condition = AllowedConditions.Contains(condition) ? condition.ToUpperInvariant() : "USED_GOOD";
@@ -1094,6 +1103,70 @@ public class ClaudeService(CredentialsStore creds, ActionLog log, AiQuotaGate qu
         identity.Certainty = IdentityCertainties.Contains(certainty) ? certainty.ToLowerInvariant() : "low";
 
         return identity;
+    }
+
+    /// <summary>
+    /// A model's money range made safe to show: non-positive figures dropped, one figure standing
+    /// in for both, the two put in order. Null/null when there is nothing usable.
+    /// </summary>
+    public static (decimal? Low, decimal? High) NormalizeRange(decimal? low, decimal? high)
+    {
+        decimal? lo = low is > 0m ? Math.Round(low.Value, 2) : null;
+        decimal? hi = high is > 0m ? Math.Round(high.Value, 2) : null;
+        lo ??= hi;
+        hi ??= lo;
+        if (lo is null || hi is null) return (null, null);
+        return lo <= hi ? (lo, hi) : (hi, lo);
+    }
+
+    /// <summary>
+    /// The snap's last resort: what this usually sells for used, from the model's own knowledge —
+    /// no web search, low effort, a few seconds. Only asked when every sold search for the item
+    /// came back empty, so a typed or linked item still gets a value. Null when the reply carries
+    /// no usable range. The /api/snap caller labels the result as an estimate, never as sales.
+    /// </summary>
+    public Task<AiResaleEstimate?> QuickEstimateAsync(string title, CancellationToken ct = default)
+    {
+        var prompt = $$"""
+            A reseller wants a quick value for this item. No sold listings matched it, so give your
+            best estimate of what it usually sells for USED on eBay in average condition, in USD.
+            Always give a number, even for an unbranded or generic item.
+
+            Item: {{title}}
+
+            Return ONLY a JSON object, no markdown:
+            {"low": number, "high": number, "basis": "what you priced it as, under 8 words"}
+            Keep the range honest: wide when the name is vague, tight when the model is exact.
+            """;
+
+        return CallModelAsync(
+            () => new MessageParameters
+            {
+                Model     = "claude-fable-5",
+                MaxTokens = 400,
+                Messages  = [new Message { Role = RoleType.User, Content = [new TextContent { Text = prompt }] }],
+                Thinking  = new ThinkingParameters { Type = ThinkingType.adaptive, Effort = ThinkingEffort.low }
+            },
+            response =>
+            {
+                var reply = JsonSerializer.Deserialize<QuickEstimateReply>(
+                    ExtractJsonObject(TextOf(response, "{}")), JsonOptions);
+                var (low, high) = NormalizeRange(reply?.Low, reply?.High);
+                return low is { } lo && high is { } hi
+                    ? new AiResaleEstimate("snap", lo, hi, TrimTo((reply?.Basis ?? "").Trim(), 80))
+                    : null;
+            },
+            "Quick value estimate",
+            ct);
+    }
+
+    private sealed class QuickEstimateReply
+    {
+        [System.Text.Json.Serialization.JsonConverter(typeof(LenientMoneyConverter))]
+        public decimal? Low { get; set; }
+        [System.Text.Json.Serialization.JsonConverter(typeof(LenientMoneyConverter))]
+        public decimal? High { get; set; }
+        public string? Basis { get; set; }
     }
 
     // ── SEO improvement pass ─────────────────────────────────────────────────

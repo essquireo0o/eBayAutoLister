@@ -40,6 +40,9 @@ public class HostedAuthTests
     /// <summary>Stands in for all 189. Nothing about it opts out of the policy — that is the point.</summary>
     private const string RepresentativeEndpoint = "/api/setup/status";
 
+    /// <summary>Stands in for /api/snap, the price check Snapraisal runs with nobody signed in.</summary>
+    private const string GuestEndpoint = "/api/snap-standin";
+
     private const string Email    = "seller@example.com";
     private const string Password = "a-long-enough-password";
 
@@ -644,6 +647,85 @@ public class HostedAuthTests
         Assert.StartsWith("https://", response.Headers.Location!.ToString(), StringComparison.Ordinal);
     }
 
+    // ── Guests: Snapraisal prices an item with nobody signed in ──────────────────────────────
+
+    [Fact]
+    public async Task A_new_install_with_no_session_prices_an_item()
+    {
+        await using var server = await StartAsync(hosted: true);
+        Assert.Null(server.SessionCookie);
+
+        var response = await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<GuestAnswer>();
+        Assert.True(body!.Priced);
+        Assert.Null(body.Account);
+        // Opening the price check opened nothing else.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync(RepresentativeEndpoint)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_old_login_the_server_no_longer_honours_still_prices_as_a_guest()
+    {
+        await using var server = await StartAsync(hosted: true);
+        await server.JoinAsync(Email, Password);
+        var oldCookie = server.SessionCookie!;
+
+        // Revoked on the server, then put back in the jar: a phone still holding the session it had
+        // before the session was ended (or before the backend moved hosts).
+        await server.Client.PostAsync(HostedAuth.SignOutApi, null);
+        server.Jar.Add(server.BaseAddress, new Cookie("ing_session", oldCookie));
+
+        var response = await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Null((await response.Content.ReadFromJsonAsync<GuestAnswer>())!.Account);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await server.Client.GetAsync(RepresentativeEndpoint)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_cookie_that_was_never_valid_still_prices_as_a_guest()
+    {
+        await using var server = await StartAsync(hosted: true);
+        server.Jar.Add(server.BaseAddress, new Cookie("ing_session", "minted-by-some-other-server"));
+
+        var response = await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_signed_in_caller_on_the_guest_route_is_still_that_account()
+    {
+        await using var server = await StartAsync(hosted: true);
+        await server.JoinAsync(Email, Password);
+
+        var response = await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull((await response.Content.ReadFromJsonAsync<GuestAnswer>())!.Account);
+    }
+
+    [Fact]
+    public async Task The_guest_budget_runs_out_per_connection_and_says_so_in_plain_words()
+    {
+        await using var server = await StartAsync(hosted: true, guestRequestsPerWindow: 2);
+
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.OK,
+                (await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" })).StatusCode);
+
+        var refused = await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" });
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        var error = await ErrorOf(refused);
+        Assert.Contains("price checks", error);
+        Assert.DoesNotContain("sign-in", error);
+    }
+
+    private sealed record GuestAnswer(bool Priced, long? Account);
+
     // ── The server under test ────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -652,7 +734,8 @@ public class HostedAuthTests
     /// <c>RequireSignIn</c> after them and before anything is mapped.
     /// </summary>
     private static async Task<TestServer> StartAsync(bool hosted, string? signUpCode = null,
-                                                     int? authRequestsPerWindow = null)
+                                                     int? authRequestsPerWindow = null,
+                                                     int? guestRequestsPerWindow = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "ing-hosted-auth-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -689,7 +772,7 @@ public class HostedAuthTests
 
         // The cookie would otherwise be marked Secure and never come back over a loopback http
         // test. It is Secure in a real hosted deployment — see AddAccounts.
-        HostedAuth.AddAccounts(builder, hosted, secureCookie: false, authRequestsPerWindow);
+        HostedAuth.AddAccounts(builder, hosted, secureCookie: false, authRequestsPerWindow, guestRequestsPerWindow);
 
         var app = builder.Build();
         HostedAuth.UseSignedInUser(app, hosted);
@@ -713,6 +796,18 @@ public class HostedAuthTests
         // return. Mapped here because a fallback policy only applies to a route that matched —
         // an unmapped path is a 404 and never reaches authorization at all.
         app.MapGet("/api/ebay/callback", () => Results.Ok(new { linked = true }));
+
+        // Stands in for /api/snap: open to guests the way Program.cs opens it, and asking the AI
+        // quota for a generation the way the photo path does. The gate here is the real gate, told
+        // who is signed in and which route this is from the request itself, as AddAiQuota tells it.
+        var usage = new AiUsageStore(Path.Combine(root, "users.db"));
+        app.MapPost(GuestEndpoint, (HttpContext context) =>
+        {
+            var gate = new AiQuotaGate(usage, UserScope.PerUser(() => HostedAuth.CurrentUserId(context)), dailyLimit: 5,
+                                       guestAllowed: () => HostedAuth.IsGuestRoute(context));
+            gate.Reserve("Snap photo identification");
+            return Results.Ok(new { priced = true, account = HostedAuth.CurrentUserId(context) });
+        }).AllowAnonymous().OpenToGuests(hosted);
 
         await app.StartAsync();
         return new TestServer(app, root, clock);

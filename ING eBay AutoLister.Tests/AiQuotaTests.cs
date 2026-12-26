@@ -55,6 +55,39 @@ public class AiQuotaTests : IDisposable
     private AiQuotaGate Gate(int dailyLimit) =>
         new(Usage, UserScope.PerUser(() => _signedIn), dailyLimit, () => _now);
 
+    // ── Guests (HostedAuth.OpenToGuests) ─────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_guest_on_a_guest_route_is_let_through_and_charges_no_account()
+    {
+        _signedIn = null;
+        var gate = new AiQuotaGate(Usage, UserScope.PerUser(() => _signedIn), 1, () => _now, guestAllowed: () => true);
+
+        for (var i = 0; i < 3; i++) gate.Reserve("Snap photo identification");
+        gate.EnsureNotExhausted("Snap photo identification");
+
+        Assert.Empty(Usage.UsageOn(AiUsageStore.DayOf(_now)));
+    }
+
+    [Fact]
+    public void A_guest_anywhere_else_is_still_refused()
+    {
+        _signedIn = null;
+        var gate = new AiQuotaGate(Usage, UserScope.PerUser(() => _signedIn), 5, () => _now, guestAllowed: () => false);
+
+        Assert.Throws<AiQuotaExceededException>(() => gate.Reserve("AI listing from photo"));
+    }
+
+    [Fact]
+    public void A_signed_in_account_on_a_guest_route_is_still_metered_as_itself()
+    {
+        var gate = new AiQuotaGate(Usage, UserScope.PerUser(() => _signedIn), 1, () => _now, guestAllowed: () => true);
+
+        gate.Reserve("Snap photo identification");
+
+        Assert.Throws<AiQuotaExceededException>(() => gate.Reserve("Snap photo identification"));
+    }
+
     // ── The acceptance ───────────────────────────────────────────────────────────────────────
 
     [Fact]

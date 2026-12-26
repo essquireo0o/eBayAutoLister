@@ -430,7 +430,11 @@ public class HostedEndpointAuditTests : IDisposable
         // Sign in with Apple (2026-12-25): /api/auth/apple. It is a sign-in, so it cannot require one; it is
         // closed by an identity token Apple signed for this app, and carries the sign-in endpoint's rate limit
         // and antiforgery check.
-        Assert.Equal(29, open);
+        // The Snapraisal price check (2026-12-25): /api/snap. An Apple subscriber on today's App Store
+        // build has no ING account (Sign in with Apple needs a new native build), so the price check
+        // cannot require one. Per-connection budget (HostedAuth.GuestRateLimitPolicy); it reads no
+        // seller data and writes only to the shared comps database.
+        Assert.Equal(30, open);
     }
 
     /// <summary>

@@ -501,6 +501,28 @@ public class LiveCompsTests
     // ── Scaffolding ──────────────────────────────────────────────────────────────────────────
 
     /// <summary>One app's worth of live lookups: a stub API, a scratch comps table, a movable clock.</summary>
+    // ── Guests on a route opened to guests (HostedAuth.OpenToGuests) ────────────────────────
+
+    [Fact]
+    public void A_guest_on_a_guest_route_gets_a_live_lookup()
+    {
+        using var world = new World();
+        var budget = new LiveCompsBudget(world.Usage, UserScope.PerUser(() => null), 10, true, () => world.Now,
+                                         guestAllowed: () => true);
+
+        Assert.True(budget.TryReserve().Allowed);
+    }
+
+    [Fact]
+    public void A_guest_anywhere_else_is_still_priced_from_stored_comps()
+    {
+        using var world = new World();
+        var budget = new LiveCompsBudget(world.Usage, UserScope.PerUser(() => null), 10, true, () => world.Now,
+                                         guestAllowed: () => false);
+
+        Assert.False(budget.TryReserve().Allowed);
+    }
+
     private sealed class World : IDisposable
     {
         private readonly string _folder = Path.Combine(Path.GetTempPath(), $"live_comps_{Guid.NewGuid():N}");
