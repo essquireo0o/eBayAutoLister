@@ -724,6 +724,18 @@ public class HostedAuthTests
         Assert.DoesNotContain("sign-in", error);
     }
 
+    [Fact]
+    public async Task A_signed_in_member_is_not_held_to_the_per_connection_guest_budget()
+    {
+        await using var server = await StartAsync(hosted: true, guestRequestsPerWindow: 2);
+        await server.JoinAsync(Email, Password);
+
+        // Members are metered per account by the AI quota (Pro: 100 a day), not by the guest window.
+        for (var i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.OK,
+                (await server.Client.PostAsJsonAsync(GuestEndpoint, new { title = "Antminer S19" })).StatusCode);
+    }
+
     private sealed record GuestAnswer(bool Priced, long? Account);
 
     // ── The server under test ────────────────────────────────────────────────────────────────

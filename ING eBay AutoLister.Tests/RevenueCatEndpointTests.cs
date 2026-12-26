@@ -165,7 +165,7 @@ public class RevenueCatEndpointTests
         Assert.True(during.GetProperty("features").GetProperty("csvExport").GetBoolean());
         Assert.True(during.GetProperty("features").GetProperty("fullHistory").GetBoolean());
         Assert.True(during.GetProperty("features").GetProperty("noWatermark").GetBoolean());
-        Assert.Equal(30, during.GetProperty("limits").GetProperty("checksPerDay").GetInt32());
+        Assert.Equal(100, during.GetProperty("limits").GetProperty("checksPerDay").GetInt32());
 
         (await server.PostEventAsync(Secret, Body("EXPIRATION", userId, DateTimeOffset.UtcNow.AddSeconds(-1),
                                                   at: DateTimeOffset.UtcNow.AddSeconds(1)))).EnsureSuccessStatusCode();

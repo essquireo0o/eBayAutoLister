@@ -448,7 +448,7 @@ public class RevenueCatWebhookTests
         var pro = await entitlements.StatusAsync(Seller);
         Assert.True(pro.Pro);
         Assert.True(pro.WillRenew);
-        Assert.Equal(new SubscriptionLimits(30, 300), pro.Limits);
+        Assert.Equal(new SubscriptionLimits(100, 3100), pro.Limits);
         Assert.Equal(new SubscriptionFeatures(true, true, true), pro.Features);
 
         RevenueCat.Apply(Event("CANCELLATION", expires: Start.AddDays(7), at: Start.AddDays(1)), store, Known);

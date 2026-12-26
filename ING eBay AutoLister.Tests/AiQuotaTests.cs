@@ -160,6 +160,55 @@ public class AiQuotaTests : IDisposable
         Assert.Equal(5, Usage.Used(UserA, AiUsageStore.DayOf(refused.Status.ResetsAt.AddDays(-1))));
     }
 
+    // ── Pro: 100 a day (owner 2026-12-26) ────────────────────────────────────────────────────
+
+    private AiQuotaGate GateWithPro(int dailyLimit, int proDailyLimit, long proUser) =>
+        new(Usage, UserScope.PerUser(() => _signedIn), dailyLimit, () => _now,
+            pro: id => id == proUser, proDailyLimit: proDailyLimit);
+
+    [Fact]
+    public void A_pro_account_gets_the_pro_cap_shared_across_every_ai_action_then_is_refused()
+    {
+        var gate = GateWithPro(dailyLimit: 5, proDailyLimit: 100, proUser: UserA);
+
+        Assert.Equal(100, gate.Status().Limit);
+        for (var i = 0; i < 60; i++) gate.Reserve("Snap");
+        for (var i = 0; i < 40; i++) gate.Reserve("AI listing from photo");
+        Assert.Equal(0, gate.Status().Remaining);
+
+        var refused = Assert.Throws<AiQuotaExceededException>(() => gate.Reserve("Snap"));
+        Assert.Equal(100, refused.Status.Limit);
+        Assert.Contains("Pro includes 100", refused.Failure.WhatHappened);
+        Assert.Throws<AiQuotaExceededException>(() => gate.EnsureNotExhausted("key check"));
+    }
+
+    [Fact]
+    public void A_free_account_beside_a_pro_one_keeps_the_free_cap()
+    {
+        var gate = GateWithPro(dailyLimit: 5, proDailyLimit: 100, proUser: UserB);
+        for (var i = 0; i < 5; i++) gate.Reserve("Snap");
+        Assert.Throws<AiQuotaExceededException>(() => gate.Reserve("Snap"));
+        Assert.Equal(5, gate.Status().Limit);
+    }
+
+    [Fact]
+    public void A_pro_cap_of_zero_means_pro_is_counted_but_never_refused()
+    {
+        var gate = GateWithPro(dailyLimit: 5, proDailyLimit: 0, proUser: UserA);
+        for (var i = 0; i < 150; i++) gate.Reserve("Snap");
+        Assert.False(gate.Status().Enforced);
+        Assert.Equal(150, Usage.Used(UserA, AiUsageStore.DayOf(_now)));
+    }
+
+    [Fact]
+    public void The_pro_cap_is_one_setting_defaulting_to_100()
+    {
+        Assert.Equal(100, AiQuota.ProLimitFrom(new ConfigurationBuilder().Build()));
+        var set = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { [AiQuota.ProDailyLimitSetting] = "250" }).Build();
+        Assert.Equal(250, AiQuota.ProLimitFrom(set));
+    }
+
     // ── The owner's own account ──────────────────────────────────────────────────────────────
 
     /// <summary>The gate with UserA exempted, the way AddAiQuota builds one from Ai:UnlimitedAccounts.</summary>

@@ -64,6 +64,18 @@ public sealed class AppleIdentityVerifier
     /// </summary>
     public const string Audience = "com.inglisting.snapworth";
 
+    /// <summary>
+    /// The web Services ID (<c>Apple__WebServicesId</c>), what Apple puts in <c>aud</c> when somebody
+    /// signs in with Apple on the website. Unset means the website shows no Apple button. Created by
+    /// the owner in Apple Developer (Identifiers, Services IDs), in the same team as the app, so the
+    /// same person gets the same Apple <c>sub</c> on the phone and the web and lands in one account.
+    /// </summary>
+    public const string WebServicesIdSetting = "Apple:WebServicesId";
+
+    /// <summary>The configured web Services ID, or null.</summary>
+    public static string? WebServicesIdFrom(Microsoft.Extensions.Configuration.IConfiguration configuration) =>
+        configuration[WebServicesIdSetting] is { Length: > 0 } id ? id.Trim() : null;
+
     /// <summary>How long Apple's keys are used before they are asked for again.</summary>
     public static readonly TimeSpan KeyLifetime = TimeSpan.FromHours(24);
 
@@ -82,6 +94,7 @@ public sealed class AppleIdentityVerifier
     private readonly Func<DateTimeOffset> _clock;
     private readonly ILogger? _log;
     private readonly SemaphoreSlim _refreshing = new(1, 1);
+    private readonly string? _webAudience;
 
     private volatile KeySet? _keys;
     private DateTimeOffset _lastAttempt = DateTimeOffset.MinValue; // guarded by _refreshing
@@ -89,21 +102,23 @@ public sealed class AppleIdentityVerifier
     /// <param name="fetchKeys">Returns the JSON served at <see cref="KeysUrl"/>. Tests supply their own.</param>
     /// <param name="clock">Overridable so a test can expire a key set without waiting a day.</param>
     public AppleIdentityVerifier(Func<CancellationToken, Task<string>> fetchKeys,
-                                 Func<DateTimeOffset>? clock = null, ILogger? log = null)
+                                 Func<DateTimeOffset>? clock = null, ILogger? log = null,
+                                 string? webAudience = null)
     {
+        _webAudience = string.IsNullOrWhiteSpace(webAudience) ? null : webAudience;
         _fetchKeys = fetchKeys;
         _clock     = clock ?? (() => DateTimeOffset.UtcNow);
         _log       = log;
     }
 
     /// <summary>The production verifier, reading Apple's published keys.</summary>
-    public static AppleIdentityVerifier OverHttp(IHttpClientFactory clients, ILogger log) => new(async ct =>
+    public static AppleIdentityVerifier OverHttp(IHttpClientFactory clients, ILogger log, string? webAudience = null) => new(async ct =>
     {
         using var client = clients.CreateClient();
         client.Timeout = TimeSpan.FromSeconds(10);
         client.MaxResponseContentBufferSize = 64 * 1024;
         return await client.GetStringAsync(KeysUrl, ct);
-    }, log: log);
+    }, log: log, webAudience: webAudience);
 
     /// <summary>Checks a token. Never throws for anything the caller sent, and never logs any of it.</summary>
     public async Task<AppleTokenResult> VerifyAsync(string? identityToken, string? nonce, CancellationToken ct = default)
@@ -144,7 +159,9 @@ public sealed class AppleIdentityVerifier
             var claims = document.RootElement;
 
             if (Text(claims, "iss") != Issuer)   return new(AppleTokenOutcome.WrongIssuer);
-            if (Text(claims, "aud") != Audience) return new(AppleTokenOutcome.WrongAudience);
+            var aud = Text(claims, "aud");
+            if (aud != Audience && (_webAudience is null || aud != _webAudience))
+                return new(AppleTokenOutcome.WrongAudience);
 
             if (!claims.TryGetProperty("exp", out var exp) || exp.ValueKind != JsonValueKind.Number || !exp.TryGetInt64(out var expires))
                 return new(AppleTokenOutcome.Malformed);

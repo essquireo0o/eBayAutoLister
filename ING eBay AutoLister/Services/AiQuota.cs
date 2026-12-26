@@ -266,6 +266,8 @@ public sealed class AiQuotaGate
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<long, bool>? _unlimited;
     private readonly Func<bool>? _guestAllowed;
+    private readonly Func<long, bool>? _pro;
+    private readonly int _proDailyLimit;
 
     /// <summary>
     /// The desktop build, and any hosted deployment whose owner has turned the limit off. Nothing
@@ -281,10 +283,18 @@ public sealed class AiQuotaGate
     /// <param name="unlimited">Accounts the daily limit does not apply to — the owner using their
     /// own product on their own key. Answered per call, because it is resolved from an email list
     /// in configuration and the account may not even exist yet when the gate is built.</param>
+    /// <param name="pro">Paying accounts (PayPal Pro, or an Apple subscription RevenueCat reported).
+    /// They get <paramref name="proDailyLimit"/> instead of the free allowance.</param>
+    /// <param name="proDailyLimit">Pro's own daily cap (owner 2026-12-26: "a limit of 100 a day"), one
+    /// shared number for every AI action — a valuation and an AI listing each count one. Zero or
+    /// less means Pro is uncapped (counted, never refused). Never below the free allowance.</param>
     public AiQuotaGate(AiUsageStore? usage, UserScope scope, int dailyLimit,
                        Func<DateTimeOffset>? clock = null, Func<long, bool>? unlimited = null,
-                       Func<bool>? guestAllowed = null)
+                       Func<bool>? guestAllowed = null,
+                       Func<long, bool>? pro = null, int proDailyLimit = 0)
     {
+        _pro          = pro;
+        _proDailyLimit = proDailyLimit <= 0 ? 0 : Math.Max(proDailyLimit, dailyLimit);
         _guestAllowed = guestAllowed;
         _usage      = usage;
         _scope      = scope;
@@ -292,6 +302,13 @@ public sealed class AiQuotaGate
         _now        = clock ?? (() => DateTimeOffset.UtcNow);
         _unlimited  = unlimited;
     }
+
+    private bool IsPro(long userId) => _pro?.Invoke(userId) == true;
+
+    /// <summary>The cap for this account: Pro's own when it has one, else the free allowance.
+    /// Null when the account is Pro and Pro is uncapped.</summary>
+    private int? LimitFor(long userId) =>
+        IsPro(userId) ? (_proDailyLimit > 0 ? _proDailyLimit : null) : _dailyLimit;
 
     /// <summary>True when this build counts generations at all.</summary>
     public bool Enforced => _usage is not null && _scope.IsPerUser && _dailyLimit > 0;
@@ -314,11 +331,14 @@ public sealed class AiQuotaGate
         // No signed-in user: nothing has been spent because nothing may be. Reported as a full
         // allowance rather than an error, since the only caller is a page drawing a number.
         var used = _scope.OwnerId is { } userId ? _usage!.Used(userId, AiUsageStore.DayOf(now)) : 0;
+        var limit = _scope.OwnerId is { } who ? LimitFor(who) : _dailyLimit;
+        if (limit is null)
+            return new AiQuotaStatus { Enforced = false, ResetsAt = AiUsageStore.ResetAfter(now) };
 
         return new AiQuotaStatus
         {
             Enforced = true,
-            Limit    = _dailyLimit,
+            Limit    = limit.Value,
             Used     = used,
             ResetsAt = AiUsageStore.ResetAfter(now),
         };
@@ -358,10 +378,17 @@ public sealed class AiQuotaGate
             return;
         }
 
-        var used = _usage!.TryConsume(userId, day, _dailyLimit, now);
+        var cap = LimitFor(userId);
+        if (cap is null)
+        {
+            _usage!.TryConsume(userId, day, int.MaxValue, now);
+            return;
+        }
+
+        var used = _usage!.TryConsume(userId, day, cap.Value, now);
         if (used is not null) return;
 
-        throw Exhausted(_dailyLimit, _dailyLimit, now);
+        throw Exhausted(cap.Value, cap.Value, now, IsPro(userId));
     }
 
     /// <summary>
@@ -391,16 +418,17 @@ public sealed class AiQuotaGate
         }
 
         if (_unlimited?.Invoke(userId) == true) return;
+        if (LimitFor(userId) is not { } cap) return;
 
         var used = _usage!.Used(userId, AiUsageStore.DayOf(now));
-        if (used < _dailyLimit) return;
+        if (used < cap) return;
 
-        throw Exhausted(used, _dailyLimit, now);
+        throw Exhausted(used, cap, now, IsPro(userId));
     }
 
     // ── What the person reads ────────────────────────────────────────────────────────────────
 
-    private static AiQuotaExceededException Exhausted(int used, int limit, DateTimeOffset now)
+    private static AiQuotaExceededException Exhausted(int used, int limit, DateTimeOffset now, bool pro = false)
     {
         var resetsAt = AiUsageStore.ResetAfter(now);
         var wait     = resetsAt - now;
@@ -421,8 +449,10 @@ public sealed class AiQuotaGate
             Kind         = FailureKind.AiQuotaExhausted,
             Domain       = FailureDomain.Ai,
             Headline     = $"You have used today's {limit} AI generations",
-            WhatHappened = $"This account gets {limit} AI generations a day while the trial runs on the "
-                         + $"owner's Anthropic key, and all {limit} have been used.",
+            WhatHappened = pro
+                ? $"Pro includes {limit} AI checks and listings a day, and all {limit} have been used today."
+                : $"This account gets {limit} AI generations a day while the trial runs on the "
+                  + $"owner's Anthropic key, and all {limit} have been used.",
             WhatToDo     = $"Your next {limit} become available at {Clock(resetsAt)} — {Describe(wait)} from now. "
                          + "Everything you have already written is saved and will still be here.",
             // No Retry button: the same request in ten seconds gets the same answer, and a button
@@ -490,6 +520,23 @@ public static class AiQuota
     /// configuration rather than a constant to recompile.
     /// </summary>
     public const int DefaultDailyLimit = 10;
+
+    /// <summary>
+    /// Pro's own daily AI allowance (<c>Ai__ProDailyGenerationLimit</c>): one shared number for
+    /// valuations and AI listings. Owner 2026-12-26: "Ok put a limit of 100 a day". Zero means Pro
+    /// is uncapped (still counted).
+    /// </summary>
+    public const string ProDailyLimitSetting = "Ai:ProDailyGenerationLimit";
+
+    /// <summary>What Pro gets when <see cref="ProDailyLimitSetting"/> is unset.</summary>
+    public const int DefaultProDailyLimit = 100;
+
+    /// <summary>The configured Pro cap, or <see cref="DefaultProDailyLimit"/> when nothing usable is set.</summary>
+    public static int ProLimitFrom(IConfiguration configuration) =>
+        int.TryParse(configuration[ProDailyLimitSetting], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var limit)
+            ? limit
+            : DefaultProDailyLimit;
 
     /// <summary>
     /// Accounts the daily limit does not apply to, by email address — comma or semicolon
@@ -568,13 +615,16 @@ public static class AiQuota
             // And so are Snapraisal Pro subscribers — an Apple subscription the server heard about
             // from RevenueCat (SubscriptionEntitlements), never a flag the app sent.
             var subscribers = sp.GetService<SubscriptionEntitlements>();
+            // Owner accounts (by email) are uncapped. Pro is no longer uncapped: since 2026-12-26 it
+            // has its own daily cap (ProDailyLimitSetting), one number for every AI action.
             Func<long, bool>? unlimited =
-                (unlimitedEmails.Count > 0 && users is not null) || pro is not null || subscribers is not null
-                    ? id => (pro?.IsActive(id) ?? false)
-                            || (subscribers?.IsPro(id) ?? false)
-                            || (users is not null && unlimitedEmails.Count > 0
-                                && users.Find(id) is { } account
-                                && unlimitedEmails.Contains(UserStore.Normalize(account.Email) ?? ""))
+                unlimitedEmails.Count > 0 && users is not null
+                    ? id => users.Find(id) is { } account
+                            && unlimitedEmails.Contains(UserStore.Normalize(account.Email) ?? "")
+                    : null;
+            Func<long, bool>? isPro =
+                pro is not null || subscribers is not null
+                    ? id => (pro?.IsActive(id) ?? false) || (subscribers?.IsPro(id) ?? false)
                     : null;
 
             var http = sp.GetService<IHttpContextAccessor>();
@@ -583,7 +633,9 @@ public static class AiQuota
                 sp.GetRequiredService<UserScope>(),
                 limit,
                 unlimited: unlimited,
-                guestAllowed: () => HostedAuth.IsGuestRoute(http?.HttpContext));
+                guestAllowed: () => HostedAuth.IsGuestRoute(http?.HttpContext),
+                pro: isPro,
+                proDailyLimit: ProLimitFrom(builder.Configuration));
         });
     }
 }

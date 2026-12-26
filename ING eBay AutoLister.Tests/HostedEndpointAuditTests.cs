@@ -434,7 +434,9 @@ public class HostedEndpointAuditTests : IDisposable
         // build has no ING account (Sign in with Apple needs a new native build), so the price check
         // cannot require one. Per-connection budget (HostedAuth.GuestRateLimitPolicy); it reads no
         // seller data and writes only to the shared comps database.
-        Assert.Equal(30, open);
+        // 2026-12-26: GET /api/auth/apple/web, the website's Sign in with Apple config (a public
+        // Services ID, 404 when unset).
+        Assert.Equal(31, open);
     }
 
     /// <summary>

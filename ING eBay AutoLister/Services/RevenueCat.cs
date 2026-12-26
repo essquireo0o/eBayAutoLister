@@ -83,8 +83,9 @@ public static class RevenueCat
     // FREE_LIMITS in the app's entitlements.ts and are reported, not invented here: the app draws
     // its meter from them, and the server-side caps that actually spend money are AiQuotaGate and
     // LiveCompsBudget.
-    public const int ProChecksPerDay    = 30;
-    public const int ProChecksPerMonth  = 300;
+    // Owner 2026-12-26: Pro gets 100 a day. The month figure is 31 full days, so only the day limit binds.
+    public const int ProChecksPerDay    = 100;
+    public const int ProChecksPerMonth  = 3100;
     public const int FreeChecksPerDay   = 3;
     public const int FreeChecksPerMonth = 30;
 

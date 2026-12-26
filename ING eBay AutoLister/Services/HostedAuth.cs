@@ -81,6 +81,8 @@ public static class HostedAuth
     public const string SignInApi  = "/api/auth/sign-in";
     public const string SignUpApi  = "/api/auth/sign-up";
     public const string AppleApi   = "/api/auth/apple";
+    /// <summary>What the website's sign-in page needs to show Sign in with Apple, or 404 when it is off.</summary>
+    public const string AppleWebApi = "/api/auth/apple/web";
     public const string SignOutApi = "/api/auth/sign-out";
     public const string MeApi      = "/api/auth/me";
     public const string DeleteAccountApi = "/api/auth/delete-account";
@@ -186,7 +188,8 @@ public static class HostedAuth
         // Checks the identity tokens posted to AppleApi. A singleton because it holds Apple's keys.
         builder.Services.AddHttpClient();
         builder.Services.TryAddSingleton(sp => AppleIdentityVerifier.OverHttp(
-            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<AppleIdentityVerifier>>()));
+            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<AppleIdentityVerifier>>(),
+            AppleIdentityVerifier.WebServicesIdFrom(builder.Configuration)));
 
         // Emails the owner when someone signs up. A no-op unless Notify:Smtp is configured, so it is
         // harmless everywhere it is not wanted. See SignupNotifier.
@@ -299,7 +302,9 @@ public static class HostedAuth
                     cancellationToken);
             };
 
-            options.AddPolicy(GuestRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+            options.AddPolicy(GuestRateLimitPolicy, context => context.User.Identity?.IsAuthenticated == true
+                ? RateLimitPartition.GetNoLimiter("signed-in")
+                : RateLimitPartition.GetFixedWindowLimiter(
                 ClientAddress(context),
                 _ => new FixedWindowRateLimiterOptions
                 {
@@ -395,9 +400,12 @@ public static class HostedAuth
         // internet, which would rate-limit the userbase as if it were one attacker. Endpoint
         // routing has already run by here (WebApplication inserts it ahead of this middleware), so
         // the policy attached with RequireRateLimiting is visible.
-        app.UseRateLimiter();
-
+        // After authentication too (2026-12-26), so the guest pricing policy can tell a signed-in
+        // member from a guest: members are metered per account by AiQuotaGate (Pro: 100 a day),
+        // not by the per-connection guest window.
         app.UseAuthentication();
+
+        app.UseRateLimiter();
 
         app.Use(async (context, next) =>
         {
@@ -552,6 +560,16 @@ public static class HostedAuth
             await SignInAsync(context, user);
             return Results.Ok(new { userId = user.Id, email = user.Email, name = user.Name });
         }).AllowAnonymous().RequireRateLimiting(AuthRateLimitPolicy);
+
+        // The website's Sign in with Apple button: the Services ID to start Apple's sign-in with.
+        // Not a secret (it is in every page that shows the button). 404 until the owner creates the
+        // Services ID and sets Apple__WebServicesId, so the page never shows a button that cannot work.
+        app.MapGet(AppleWebApi, (IConfiguration config) =>
+            AppleIdentityVerifier.WebServicesIdFrom(config) is { } clientId
+                ? Results.Ok(new { clientId })
+                : Results.Json(new { error = "Sign in with Apple is not set up for the website." },
+                               statusCode: StatusCodes.Status404NotFound))
+            .AllowAnonymous();
 
         // Not on the allow-list, and that is deliberate: signing out is something only a signed-in
         // session can do, and a request with no session is already in the state it is asking for.

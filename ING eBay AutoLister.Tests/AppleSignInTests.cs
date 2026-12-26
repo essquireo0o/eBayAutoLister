@@ -164,6 +164,45 @@ public class AppleSignInTests
         Assert.Equal(HttpStatusCode.NotFound, (await server.AppleAsync(Apple.Token())).StatusCode);
     }
 
+    // ── The website (owner 2026-12-26: Apple sign-in on the desktop app too) ────────────────
+
+    [Fact]
+    public async Task The_website_shows_no_apple_button_until_a_services_id_is_set()
+    {
+        await using var off = await StartAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await off.Client.GetAsync(HostedAuth.AppleWebApi)).StatusCode);
+
+        await using var on = await StartAsync(webServicesId: "com.inglisting.snapworth.web");
+        var config = await on.Client.GetFromJsonAsync<JsonElement>(HostedAuth.AppleWebApi);
+        Assert.Equal("com.inglisting.snapworth.web", config.GetProperty("clientId").GetString());
+    }
+
+    [Fact]
+    public async Task A_token_for_the_website_services_id_is_accepted_only_when_that_id_is_configured()
+    {
+        var webToken = Apple.Token(c => c["aud"] = "com.inglisting.snapworth.web");
+        Assert.Equal(AppleTokenOutcome.WrongAudience, (await Apple.Verifier().VerifyAsync(webToken, Nonce)).Outcome);
+
+        var web = Apple.Verifier("com.inglisting.snapworth.web");
+        Assert.Equal(AppleTokenOutcome.Valid, (await web.VerifyAsync(webToken, Nonce)).Outcome);
+        Assert.Equal(AppleTokenOutcome.Valid, (await web.VerifyAsync(Apple.Token(), Nonce)).Outcome);
+        Assert.Equal(AppleTokenOutcome.WrongAudience,
+            (await web.VerifyAsync(Apple.Token(c => c["aud"] = "com.someone.else"), Nonce)).Outcome);
+    }
+
+    [Theory]
+    [InlineData("signin.html")]
+    [InlineData("signup.html")]
+    public void Both_web_sign_in_pages_carry_the_apple_button_and_keep_email(string page)
+    {
+        var html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..",
+            "ING eBay AutoLister", "wwwroot", page));
+        Assert.Contains("id=\"apple-signin\"", html);
+        Assert.Contains(HostedAuth.AppleWebApi, html);
+        Assert.Contains("/api/auth/apple'", html);
+        Assert.Contains("type=\"password\"", html);
+    }
+
     // ── The token check, by the reason it gives ──────────────────────────────────────────────
 
     [Fact]
@@ -450,6 +489,7 @@ public class AppleSignInTests
         }
 
         public AppleIdentityVerifier Verifier() => new(_ => Task.FromResult(KeysJson));
+        public AppleIdentityVerifier Verifier(string webAudience) => new(_ => Task.FromResult(KeysJson), webAudience: webAudience);
 
         public string Token(Action<Dictionary<string, object>>? change = null, string alg = "RS256")
         {
@@ -473,7 +513,8 @@ public class AppleSignInTests
         private static string Url(byte[] bytes) => System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
-    private static async Task<TestServer> StartAsync(bool hosted = true, string? signUpCode = null, int? authRequestsPerWindow = null)
+    private static async Task<TestServer> StartAsync(bool hosted = true, string? signUpCode = null, int? authRequestsPerWindow = null,
+                                                     string? webServicesId = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "ing-apple-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -482,7 +523,11 @@ public class AppleSignInTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root, EnvironmentName = "Production" });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { [HostedAuth.SignUpCodeSetting] = signUpCode });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [HostedAuth.SignUpCodeSetting] = signUpCode,
+            [AppleIdentityVerifier.WebServicesIdSetting] = webServicesId,
+        });
 
         // Registered first, so AddAccounts leaves them alone and nothing here reaches the real Apple.
         builder.Services.AddSingleton(new UserStore(db));
