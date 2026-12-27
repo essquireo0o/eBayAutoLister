@@ -49,7 +49,7 @@
     a{color:#946d1f;text-decoration:none}
     .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
     .btn{display:inline-flex;align-items:center;gap:8px;font-weight:800;border-radius:11px;
-      padding:14px 22px;cursor:pointer;border:none;font-size:16px;text-decoration:none;transition:.15s}
+      padding:14px 22px;cursor:pointer;border:none;font-size:16px;font-family:inherit;text-decoration:none;transition:.15s}
     .btn-gold{background:var(--gold);color:var(--gold-ink);box-shadow:0 10px 24px rgba(199,154,54,.32)}
     .btn-gold:hover{background:var(--gold-2);transform:translateY(-1px)}
     .btn-ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.28)}
@@ -192,10 +192,10 @@
           title, 20+ item specifics, description, even the photos — and priced against what things
           <b>actually sold for</b>. Then it finds you more to flip.</p>
         <div class="hero-cta">
-          <a href="/signup.html" class="btn btn-gold">Create your free account →</a>
-          <a href="#features" class="btn btn-ghost">See what it does</a>
+          <button type="button" class="btn btn-gold" data-guest-start>Start free, no sign-up →</button>
+          <a href="/signup.html" class="btn btn-ghost">Create a free account</a>
         </div>
-        <p class="hero-note"><b>No credit card.</b> Publishes through eBay's official API, on your own account.</p>
+        <p class="hero-note"><b>No account, no credit card.</b> 10 AI listings a day, free. Publishes through eBay's official API, on your own eBay account.</p>
       </div>
 
       <!-- Working sign-in, kept for returning users. Ids + script unchanged. -->
@@ -222,7 +222,7 @@
           </label>
           <button id="signin-submit" class="btn btn-gold" type="submit">Sign in</button>
         </form>
-        <p class="alt">No account yet? <a href="/signup.html">Create one free →</a></p>
+        <p class="alt">No account yet? <a href="#" data-guest-start>Start without one</a> or <a href="/signup.html">create one free →</a></p>
       </main>
     </div>
   </header>
@@ -367,6 +367,32 @@
           show('Could not reach the server: ' + e.message);
         }
         submit.disabled = false;
+      });
+    })();
+  </script>
+  <!-- Start without an account (owner 2026-12-27: "no login - everything is free - 10 listings a
+       day"). One click makes a guest session; nothing is typed. csrf.js adds the token. -->
+  <script>
+    (function () {
+      var error = document.getElementById('auth-error');
+      function next() {
+        var n = new URLSearchParams(location.search).get('next') || '';
+        return (n.charAt(0) === '/' && n.charAt(1) !== '/' && n.charAt(1) !== '\\') ? n : '/';
+      }
+      document.querySelectorAll('[data-guest-start]').forEach(function (el) {
+        el.addEventListener('click', async function (event) {
+          event.preventDefault();
+          try {
+            var response = await fetch('/api/auth/guest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            var body = await response.json().catch(function () { return {}; });
+            if (response.ok) { location.replace(next()); return; }
+            error.textContent = body.error || 'Could not start a free session. Please try again.';
+          } catch (e) {
+            error.textContent = 'Could not reach the server: ' + e.message;
+          }
+          error.classList.add('shown');
+          document.getElementById('signin').scrollIntoView({ behavior: 'smooth' });
+        });
       });
     })();
   </script>

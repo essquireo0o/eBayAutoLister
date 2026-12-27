@@ -436,7 +436,11 @@ public class HostedEndpointAuditTests : IDisposable
         // seller data and writes only to the shared comps database.
         // 2026-12-26: GET /api/auth/apple/web, the website's Sign in with Apple config (a public
         // Services ID, 404 when unset).
-        Assert.Equal(31, open);
+        // Start without an account (2026-12-27, owner: "no login - everything is free"): POST
+        // /api/auth/guest makes a throwaway account and signs the browser in to it. Antiforgery token
+        // required like the other auth endpoints; three starts a day per connection, each account on
+        // the ordinary daily AI limit.
+        Assert.Equal(32, open);
     }
 
     /// <summary>

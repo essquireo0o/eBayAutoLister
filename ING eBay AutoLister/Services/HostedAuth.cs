@@ -85,6 +85,25 @@ public static class HostedAuth
     public const string AppleWebApi = "/api/auth/apple/web";
     public const string SignOutApi = "/api/auth/sign-out";
     public const string MeApi      = "/api/auth/me";
+
+    /// <summary>
+    /// Start without an account (owner, 2026-12-27: "no paywall - no login - everything is free -
+    /// 10 listings a day"). Makes a throwaway account and signs the browser in to it, so every
+    /// per-account rule that already exists — drafts, the daily AI limit, the eBay connection —
+    /// applies to a guest unchanged, and nothing else in the app needs to know guests exist.
+    /// </summary>
+    public const string GuestApi   = "/api/auth/guest";
+
+    /// <summary>Budget on <see cref="GuestApi"/>: guest accounts one connection may start per day.</summary>
+    public const string GuestStartRateLimitPolicy = "guest-start";
+    public const int GuestStartsPerDay = 3;
+
+    /// <summary>The address domain every guest account is filed under. Nothing is ever mailed to it.</summary>
+    public const string GuestEmailDomain = "guest.snapraisal.io";
+
+    /// <summary>True for an account made by <see cref="GuestApi"/>.</summary>
+    public static bool IsGuestEmail(string? email) =>
+        email is not null && email.EndsWith("@" + GuestEmailDomain, StringComparison.OrdinalIgnoreCase);
     public const string DeleteAccountApi = "/api/auth/delete-account";
 
     /// <summary>
@@ -296,7 +315,9 @@ public static class HostedAuth
                 // was would send them looking for a password they never had.
                 var guest = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<GuestRoute>() is not null;
                 await context.HttpContext.Response.WriteAsJsonAsync(
-                    new { error = guest
+                    new { error = context.HttpContext.Request.Path.Equals(GuestApi)
+                        ? "This connection has started its free sessions for today. Create a free account to keep going."
+                        : guest
                         ? "Too many price checks from this connection. Wait a while and try again."
                         : "Too many sign-in attempts from this connection. Wait a few minutes and try again." },
                     cancellationToken);
@@ -310,6 +331,18 @@ public static class HostedAuth
                 {
                     PermitLimit = guestPermits,
                     Window      = GuestWindow,
+                    QueueLimit  = 0,
+                }));
+
+            // Each guest account carries its own daily AI allowance, so the number of them one
+            // connection can start is what bounds the spend. Counted separately from sign-in
+            // attempts so a household behind one address is not locked out of signing in.
+            options.AddPolicy(GuestStartRateLimitPolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+                ClientAddress(context),
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = GuestStartsPerDay,
+                    Window      = TimeSpan.FromDays(1),
                     QueueLimit  = 0,
                 }));
 
@@ -491,6 +524,27 @@ public static class HostedAuth
             // form; whoever was probing gets a sign-in form they cannot get through.
             return Results.Ok(new { ok = true, next = SignInPath });
         }).AllowAnonymous().RequireRateLimiting(AuthRateLimitPolicy);
+
+        app.MapPost(GuestApi, async (UserStore users, HttpContext context) =>
+        {
+            // Already signed in, guest or not: keep the account they have. Starting a second one
+            // would strand whatever they had drafted in the first.
+            if (context.User.Identity?.IsAuthenticated == true)
+                return Results.Ok(new { ok = true, guest = IsGuestEmail(context.User.FindFirstValue(ClaimTypes.Email)) });
+
+            // A random address and a random password nobody is ever shown. The session cookie is
+            // the only way in, which is the point: there is nothing to remember and nothing to type.
+            var tag      = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+            var password = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+            var result   = users.Create($"guest-{tag}@{GuestEmailDomain}", password, "Guest");
+            if (!result.Succeeded)
+                return Results.Json(new { error = "Could not start a free session. Try again, or create an account." },
+                                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            // No sign-up email to the owner: a guest is a visitor, not a customer yet.
+            await SignInAsync(context, result.User!);
+            return Results.Ok(new { ok = true, guest = true });
+        }).AllowAnonymous().RequireRateLimiting(GuestStartRateLimitPolicy);
 
         app.MapPost(SignInApi, async (SignInRequest body, UserStore users, SignInThrottle throttle, HttpContext context) =>
         {
