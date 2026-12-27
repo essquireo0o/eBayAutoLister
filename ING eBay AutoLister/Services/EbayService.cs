@@ -3382,9 +3382,14 @@ public class EbayService(
 
     private string? _categoryTreeId;
 
+    // Taxonomy is shared marketplace data. Hosted sellers can draft before granting selling access.
+    private Task<string> GetTaxonomyTokenAsync() => HostedAuth.IsHostedBuild
+        ? GetBrowseApplicationTokenAsync()
+        : GetOrRefreshTokenAsync();
+
     public async Task<List<CategorySuggestion>> GetCategorySuggestionsAsync(string query)
     {
-        var token = await GetOrRefreshTokenAsync();
+        var token = await GetTaxonomyTokenAsync();
         var client = httpClientFactory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -3429,7 +3434,7 @@ public class EbayService(
 
     public async Task<List<CategorySuggestion>> GetCategoryChildrenAsync(string categoryId)
     {
-        var token = await GetOrRefreshTokenAsync();
+        var token = await GetTaxonomyTokenAsync();
         var client = httpClientFactory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
@@ -3499,7 +3504,7 @@ public class EbayService(
         }
         finally { _aspectLock.Release(); }
 
-        var token  = await GetOrRefreshTokenAsync();
+        var token = await GetTaxonomyTokenAsync();
         var client = httpClientFactory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 

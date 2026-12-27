@@ -9447,6 +9447,21 @@ app.MapGet("/api/ebay/auth-url", (EbayService ebay) =>
         : Results.Ok(new { url = result.Url });
 });
 
+// Start consent in the same browser that receives eBay's return, so its Snapraisal
+// session cookie is present when the protected finish endpoint claims the pickup.
+app.MapGet("/connect-ebay", (HttpContext ctx, EbayService ebay) =>
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (!HostedAuth.IsHostedBuild) return Results.NotFound();
+    if (HostedAuth.CurrentUserId(ctx) is null)
+        return Results.Redirect($"{HostedAuth.SignInPath}?next=%2Fconnect-ebay");
+
+    var result = ebay.CreateAuthorizationUrl();
+    return result.Problem is { } problem
+        ? Results.Text(problem.Reason, statusCode: StatusCodes.Status400BadRequest)
+        : Results.Redirect(result.Url!);
+}).AllowAnonymous();
+
 // The direct callback: eBay redirects here with the code and this end does the exchange itself,
 // rather than through the relay. Sandbox and local dev used to be the only callers — a HOSTED
 // deployment is the third, and the one this path now matters most for. It is reached at a real
@@ -10773,7 +10788,7 @@ app.MapGet("/api/ebay/category-aspects", async (string? categoryId, EbayService 
         return Results.Ok(result);
     }
 
-    if (string.IsNullOrWhiteSpace(store.GetUserToken()))
+    if (!HostedAuth.IsHostedBuild && string.IsNullOrWhiteSpace(store.GetUserToken()))
     {
         result.Status  = "not_connected";
         result.Message = "Connect eBay to see which Item Specifics this category requires.";
