@@ -1,4 +1,4 @@
-// ING Listing Engine Pro: one price, one year, paid through PayPal. Hidden until the server says
+// Snapraisal Pro: one price, one year, paid through PayPal. Hidden until the server says
 // payments are switched on (hosted build only); desktop never shows it.
 (async function () {
   const btn = document.querySelector('[data-pro-button]');

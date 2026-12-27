@@ -1212,7 +1212,7 @@ public sealed class PhoneCapture(PhotoLibrary photos, ActionLog log, ClaudeServi
               <key>PayloadUUID</key><string>{profileId}</string>
               <key>PayloadDisplayName</key><string>ING Photo Box camera</string>
               <key>PayloadOrganization</key><string>ING Mining LLC</string>
-              <key>PayloadDescription</key><string>Trusts the camera page served by ING Listing Engine on your own computer. It grants nothing else, and it works only on your own network.</string>
+              <key>PayloadDescription</key><string>Trusts the camera page served by Snapraisal on your own computer. It grants nothing else, and it works only on your own network.</string>
               <key>PayloadRemovalDisallowed</key><false/>
             </dict>
             </plist>
@@ -1449,8 +1449,8 @@ public sealed class PhoneCapture(PhotoLibrary photos, ActionLog log, ClaudeServi
               </details>
               <p class="why"><b>If iOS blocks profile installation:</b> try again at a familiar location.
                  Stolen Device Protection can delay security changes away from familiar locations.</p>
-              <p class="why"><b>What you are trusting.</b> One certificate, made by the copy of ING
-                 Listing Engine running on your own computer, naming only that computer's address on
+              <p class="why"><b>What you are trusting.</b> One certificate, made by the copy of
+                 Snapraisal running on your own computer, naming only that computer's address on
                  your own network (<code>{{LocalAddress()}}</code>). It is not a password, it grants
                  nothing on the internet, and you can remove it any time under
                  Settings &rsaquo; General &rsaquo; VPN &amp; Device Management.</p>

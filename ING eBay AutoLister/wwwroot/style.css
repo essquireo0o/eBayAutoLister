@@ -2,7 +2,7 @@
 /* Ensure HTML hidden attribute always wins over display rules */
 [hidden] { display: none !important; }
 /* ═══════════════════════════════════════════════════════════════════════
-   ING Listing Engine — design tokens
+   Snapraisal — design tokens
    One source of truth for colour, space, type, radius, elevation and
    motion. Component rules below consume these; they should not invent
    raw hex values or one-off pixel gaps.

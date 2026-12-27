@@ -263,7 +263,7 @@ PerUserData.AddUserScope(builder);
 // the eleven endpoints that reach it, and a person who runs out is told when the next ones arrive.
 // A no-op in the desktop build, where the seller is spending their own key. See AiQuota.
 AiQuota.AddAiQuota(builder);
-// ING Listing Engine Pro: one price, paid through PayPal, lifts the daily AI limit. Hosted only.
+// Snapraisal Pro: one price, paid through PayPal, lifts the daily AI limit. Hosted only.
 Pro.AddPro(builder);
 // Snapraisal Pro: an Apple subscription, reported by RevenueCat's webhook and checked server-side.
 // Hosted only; the desktop build has no accounts to subscribe. See RevenueCat / SubscriptionStore.
@@ -11583,7 +11583,7 @@ app.MapGet("/owner", (string? k, CredentialsStore store, StripeService stripe) =
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Owner Dashboard — ING Listing Engine</title>
+<title>Owner Dashboard — Snapraisal</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:system-ui,sans-serif;background:#0f1117;color:#e2e8f0;min-height:100vh;padding:2rem}
@@ -11612,7 +11612,7 @@ app.MapGet("/owner", (string? k, CredentialsStore store, StripeService stripe) =
 </style>
 </head>
 <body>
-<h1>ING Listing Engine™ — Owner Dashboard</h1>
+<h1>Snapraisal™ — Owner Dashboard</h1>
 <div id="status">Loading…</div>
 <button class="refresh-btn" onclick="load()">Refresh</button>
 

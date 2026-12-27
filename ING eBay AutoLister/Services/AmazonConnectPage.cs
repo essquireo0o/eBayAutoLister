@@ -81,7 +81,7 @@ public static class AmazonConnectPage
             <html lang="en"><head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>Connect Amazon — ING Listing Engine</title>
+            <title>Connect Amazon — Snapraisal</title>
             <style>
               :root{color-scheme:dark}
               *{box-sizing:border-box;margin:0;padding:0}

@@ -190,7 +190,7 @@
         (ebayReturnConnected
           ? '<h1 style="font-size:22px">eBay is connected.</h1>'
           : '<h1 style="font-size:22px">The eBay sign-in stopped before it finished.</h1>') +
-        '<p>You can close this tab — the ING Listing Engine tab has already been told.</p></main>';
+        '<p>You can close this tab — the Snapraisal tab has already been told.</p></main>';
     });
     return;
   }
@@ -1277,7 +1277,7 @@
     bindAutosave();
     bindRecoverButton();
     restoreListingViewMode();
-    addActivity('ING Listing Engine™ ready', 'Official product of ING Mining LLC — all systems operational.');
+    addActivity('Snapraisal™ ready', 'Official product of ING Mining LLC — all systems operational.');
 
     await checkSetupOnLoad();
     // Explicit, and deliberately not left to the call inside updateSetupChecklist: this is what
@@ -20548,7 +20548,7 @@
         ? (status.tier === 'pro' ? 'Pro License Active' : status.tier === 'free' ? 'Free License Active' : 'License Active (offline)')
         : 'Activated';
     }
-    if (statusMsg) statusMsg.textContent = status.message || (status.valid ? 'Your license is valid.' : 'ING Listing Engine™ — use key ING-BETA-2025 to activate every feature.');
+    if (statusMsg) statusMsg.textContent = status.message || (status.valid ? 'Your license is valid.' : 'Snapraisal™ — use key ING-BETA-2025 to activate every feature.');
     if (pageMsg && status.message) {
       pageMsg.textContent = status.message;
       pageMsg.className = 'sd-test-msg ' + (status.valid ? 'ok' : 'error');
@@ -21910,7 +21910,7 @@
     });
 
     const header = [
-      'ING Listing Engine - log for support',
+      'Snapraisal - log for support',
       `Copied ${stamp(new Date())}${logAppVersion ? ` | app version ${logAppVersion}` : ''} | ${location.host}`,
       `Showing: ${LOG_FILTER_NAMES[logFilter]} (${entries.length} of ${counts.all} in the log)` +
         ` | whole log: ${logPlural(counts.error, 'error')}, ${logPlural(counts.warning, 'warning')}`,
@@ -29670,7 +29670,7 @@
   };
 
   const TOAST_TITLES = {
-    success: 'Done', error: 'That did not work', warning: 'Heads up', info: 'ING Listing Engine',
+    success: 'Done', error: 'That did not work', warning: 'Heads up', info: 'Snapraisal',
   };
 
   function toastStack() {

@@ -253,8 +253,8 @@ public sealed class SignupNotifier : IDisposable
         var message = new MailMessage(From, To!)
         {
             Subject = string.IsNullOrWhiteSpace(notice.Name)
-                ? $"New ING Listing Engine sign-up: {notice.Email}"
-                : $"New ING Listing Engine sign-up: {notice.Name} ({notice.Email})",
+                ? $"New Snapraisal sign-up: {notice.Email}"
+                : $"New Snapraisal sign-up: {notice.Name} ({notice.Email})",
             Body = body,
             IsBodyHtml = false,
         };
@@ -288,7 +288,7 @@ public sealed class SignupNotifier : IDisposable
 
         return new MailMessage(From, To!)
         {
-            Subject = $"ING Listing Engine: {sent + suppressed} sign-ups in an hour ({suppressed} not emailed individually)",
+            Subject = $"Snapraisal: {sent + suppressed} sign-ups in an hour ({suppressed} not emailed individually)",
             Body = body.ToString(),
             IsBodyHtml = false,
         };

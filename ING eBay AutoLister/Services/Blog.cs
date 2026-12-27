@@ -170,9 +170,9 @@ public static class Blog
             ? "<p>No articles yet.</p>"
             : "<ul class=\"posts\">" + string.Concat(articles.Select(a =>
                 $"<li><a href=\"/blog/{E(Uri.EscapeDataString(Text(a["slug"])))}\">{E(Text(a["title"]))}</a><span>{Byline(a)}</span></li>")) + "</ul>";
-        return Layout("Blog | ING Listing Engine",
+        return Layout("Blog | Snapraisal",
             "<link rel=\"canonical\" href=\"" + Domain + "/blog\">" +
-            "<meta name=\"description\" content=\"Articles on selling on eBay from ING Listing Engine.\">",
+            "<meta name=\"description\" content=\"Articles on selling on eBay from Snapraisal.\">",
             "<h1>Blog</h1>" + list);
     }
 
@@ -213,13 +213,13 @@ public static class Blog
         if (image.Length == 0) image = Text(a["featured_image"]);
         var picture = image.StartsWith("https://", StringComparison.Ordinal) ? $"<img src=\"{E(image)}\" alt=\"\">" : "";
 
-        return Layout($"{title} | ING Listing Engine", head.ToString(),
+        return Layout($"{title} | Snapraisal", head.ToString(),
             $"<article{attributes}><h1>{E(title)}</h1><p class=\"byline\">{Byline(a)}</p>{picture}" +
             WithContents(Sanitize(Text(a["content_html"]))) + "</article>");
     }
 
     private static string Message(string title, string line) =>
-        Layout(title + " | ING Listing Engine", "<meta name=\"robots\" content=\"noindex\">",
+        Layout(title + " | Snapraisal", "<meta name=\"robots\" content=\"noindex\">",
             $"<h1>{E(title)}</h1><p>{E(line)}</p><p><a href=\"/blog\">Back to the blog</a></p>");
 
     private static string Sitemap(List<JsonObject> articles)
@@ -283,7 +283,7 @@ public static class Blog
         </head>
         <body>
         <nav class="nav"><div class="wrap">
-          <a class="brand" href="/signin.html">ING Listing Engine<span>™</span></a>
+          <a class="brand" href="/signin.html">Snapraisal<span>™</span></a>
           <div class="links"><a href="/blog">Blog</a><a href="/signin.html">Sign in</a><a class="btn" href="/signup.html">Create free account</a></div>
         </div></nav>
         <main>{{main}}</main>

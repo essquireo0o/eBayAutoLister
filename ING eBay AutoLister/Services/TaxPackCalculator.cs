@@ -467,7 +467,7 @@ public sealed class TaxPackCalculator
     private static string BuildSummaryCsv(TaxPackResult r)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"ING Listing Engine — Schedule C summary,{r.Year}");
+        sb.AppendLine($"Snapraisal — Schedule C summary,{r.Year}");
         sb.AppendLine("Not tax advice. Figures are computed from sold orders and the seller's own cost settings.");
         sb.AppendLine();
         sb.AppendLine("Schedule C line,Description,Amount,How it was worked out");

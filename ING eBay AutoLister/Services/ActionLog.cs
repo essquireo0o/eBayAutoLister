@@ -44,7 +44,7 @@ public sealed class ActionLog
         // The server's own line, whoever's request happened to be the first to need a log: on a
         // server it belongs to no account, on the desktop to the one seller.
         Add(scope.IsPerUser ? null : UserScope.DesktopOwner,
-            "Info", "ING Listing Engine™ started", "Official product of ING Mining LLC — ready.");
+            "Info", "Snapraisal™ started", "Official product of ING Mining LLC — ready.");
     }
 
     // Read once per entry, never cached — see UserScope.OwnerId.

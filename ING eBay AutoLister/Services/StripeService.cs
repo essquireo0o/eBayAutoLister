@@ -37,7 +37,7 @@ public class StripeService(CredentialsStore creds)
                         },
                         ProductData = new SessionLineItemPriceDataProductDataOptions
                         {
-                            Name        = $"ING Listing Engine™ — Pro ({intervalLabel})",
+                            Name        = $"Snapraisal™ — Pro ({intervalLabel})",
                             Description = $"{intervalLabel} Pro subscription. Unlimited listings, bulk import, AI image generation, priority support.",
                             Images      = ["https://ingmining.com/wp-content/uploads/ing-autolister-logo.png"],
                         }

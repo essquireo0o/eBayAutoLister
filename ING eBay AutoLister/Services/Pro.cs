@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace ING_eBay_AutoLister.Services;
 
 /// <summary>
-/// ING Listing Engine Pro: one price, one payment, one year, no auto-renewal.
+/// Snapraisal Pro: one price, one payment, one year, no auto-renewal.
 /// Paid through PayPal's Orders API; the server (never the browser) captures the order and
 /// verifies who paid, how much, and that PayPal says COMPLETED before it records anything.
 /// An active Pro account is "unlimited" to <see cref="AiQuotaGate"/>.
@@ -190,7 +190,7 @@ public sealed class PayPalClient(IConfiguration config)
                 new
                 {
                     custom_id   = userId.ToString(),
-                    description = "ING Listing Engine Pro - 1 year",
+                    description = "Snapraisal Pro - 1 year",
                     amount      = new { currency_code = "USD", value = price },
                 },
             },
@@ -200,7 +200,7 @@ public sealed class PayPalClient(IConfiguration config)
                 {
                     experience_context = new
                     {
-                        brand_name = "ING Listing Engine",
+                        brand_name = "Snapraisal",
                         user_action = "PAY_NOW",
                         shipping_preference = "NO_SHIPPING",
                         return_url = returnUrl,

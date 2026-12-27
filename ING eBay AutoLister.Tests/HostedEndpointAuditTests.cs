@@ -226,7 +226,7 @@ public class HostedEndpointAuditTests : IDisposable
         // The owner, who has shown the admin key, reads all of it — newest first.
         log.Add("Info", "Listing published", "Antminer S19");
         var all = log.RecentForOwnerDashboard();
-        Assert.Equal(["Listing published", "Data folder", "ING Listing Engine™ started"], all.Select(e => e.Title));
+        Assert.Equal(["Listing published", "Data folder", "Snapraisal™ started"], all.Select(e => e.Title));
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public class HostedEndpointAuditTests : IDisposable
         var log = new ActionLog();
         log.Add("Info", "Listing published", "Antminer S19");
 
-        Assert.Equal(["Listing published", "ING Listing Engine™ started"], log.Recent().Select(e => e.Title));
+        Assert.Equal(["Listing published", "Snapraisal™ started"], log.Recent().Select(e => e.Title));
 
         for (var i = 0; i < 150; i++) log.Add("Info", $"Scan {i}", "");
         Assert.Equal(ActionLog.PerOwnerLimit, log.Recent().Count);
