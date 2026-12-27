@@ -313,3 +313,30 @@ public class HostedEbaySignInTests : IDisposable
         return new EbayService(store, new StubHttpClientFactory(handler), new ActionLog());
     }
 }
+
+public class EbayRelayMoveTests
+{
+    [Theory]
+    [InlineData(null, "h")]
+    [InlineData("", "h")]
+    [InlineData("s", "s")]
+    [InlineData("S", "h")]
+    [InlineData("ss", "h")]
+    [InlineData("1", "h")]
+    public void Hosted_return_letter_comes_from_configuration_or_stays_h(string? configured, string expected) =>
+        Assert.Equal(expected, EbayRelayReturn.For(hosted: true, configured).Suffix);
+
+    [Fact]
+    public void Desktop_ignores_the_configured_letter() =>
+        Assert.Equal("", EbayRelayReturn.For(hosted: false, "s").Suffix);
+
+    [Fact]
+    public void Pickup_endpoint_only_accepts_https()
+    {
+        var before = EbayRelayPickup.Endpoint;
+        EbayRelayPickup.UseEndpoint("http://example.com/pickup/");
+        EbayRelayPickup.UseEndpoint("not a url");
+        EbayRelayPickup.UseEndpoint(null);
+        Assert.Equal(before, (string)EbayRelayPickup.Endpoint);
+    }
+}

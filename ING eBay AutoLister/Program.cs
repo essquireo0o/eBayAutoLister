@@ -286,7 +286,8 @@ builder.Services.AddSingleton(EbayScopeOptions.FromConfiguration(builder.Configu
 // One letter on the OAuth state, and it is the difference between the relay handing a hosted
 // seller back to app.inglisting.com and handing them to a port on their own machine that nothing
 // is listening on. The desktop build appends nothing and is unchanged. See EbayRelayReturn.
-builder.Services.AddSingleton(EbayRelayReturn.For(HostedAuth.IsHostedBuild));
+builder.Services.AddSingleton(EbayRelayReturn.For(HostedAuth.IsHostedBuild, builder.Configuration["Ebay:RelayReturn"]));
+if (HostedAuth.IsHostedBuild) EbayRelayPickup.UseEndpoint(builder.Configuration["Ebay:RelayPickupUrl"]);
 builder.Services.AddSingleton<ClaudeService>();
 builder.Services.AddSingleton<EbayService>();
 // The Amazon half. Read from configuration at startup like the eBay registration above, and

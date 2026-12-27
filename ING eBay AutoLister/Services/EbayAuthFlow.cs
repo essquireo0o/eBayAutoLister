@@ -353,6 +353,19 @@ public sealed class EbayRelayReturn
     /// <summary>Picks the pair. <c>hosted</c> is <see cref="HostedAuth.IsHostedBuild"/> in Program.cs.</summary>
     public static EbayRelayReturn For(bool hosted) => hosted ? Hosted : Desktop;
 
+    /// <summary>
+    /// The hosted pair with the return letter taken from configuration (<c>Ebay:RelayReturn</c>), so
+    /// the site the relay hands a seller back to can move from app.inglisting.com (<c>h</c>) to
+    /// app.snapraisal.io (<c>s</c>) without a rebuild. Anything that is not one lowercase letter is
+    /// ignored and the default stands; the desktop build never reads it.
+    /// </summary>
+    public static EbayRelayReturn For(bool hosted, string? configuredLetter)
+    {
+        if (!hosted) return Desktop;
+        var letter = (configuredLetter ?? "").Trim();
+        return letter.Length == 1 && letter[0] >= 'a' && letter[0] <= 'z' ? new EbayRelayReturn(letter) : Hosted;
+    }
+
     private EbayRelayReturn(string suffix) => Suffix = suffix;
 
     /// <summary>The letter appended to the state, or empty for the desktop build.</summary>
@@ -426,7 +439,21 @@ public static class EbayRelayPickup
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
     /// <summary>The relay's pickup endpoint. One relay for every build — see <see cref="EbayRelayReturn"/>.</summary>
-    public const string Endpoint = "https://inglisting.com/api/ebay/pickup/";
+    public const string DefaultEndpoint = "https://inglisting.com/api/ebay/pickup/";
+
+    /// <summary>
+    /// The pickup endpoint in use. The default unless <see cref="UseEndpoint"/> was given another
+    /// https address at startup (<c>Ebay:RelayPickupUrl</c>), which is how the hosted site follows
+    /// the relay when it moves to another domain.
+    /// </summary>
+    public static string Endpoint { get; private set; } = DefaultEndpoint;
+
+    /// <summary>Sets the pickup endpoint. Only an absolute https URL is accepted; anything else is ignored.</summary>
+    public static void UseEndpoint(string? url)
+    {
+        if (Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps)
+            Endpoint = u.ToString();
+    }
 
     /// <summary>
     /// Where the tokens for one sign-in are claimed from.
