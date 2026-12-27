@@ -45,7 +45,35 @@ def materialize(conn, owner, query, market, doc, stamp):
         money(field(row,'avg sold price')),money(field(row,'avg shipping')),qty(field(row,'total sold')),
         date(field(row,'date last sold')),stamp) for i,row in enumerate(doc['rows'])]
     conn.executemany('insert into browser_research_comps values(?,?,?,?,?,?,?,?,?,?,?)',entries)
+    feed_sold_listings(conn, entries)
     return len(entries)
+
+
+ITEM_ID = re.compile(r'/itm/(?:[^/?#]+/)?(\d{9,15})')
+TITLE_JUNK = re.compile(r'^[\s,]*(?:preview full size image\s*)?', re.I)
+
+def feed_sold_listings(conn, entries):
+    """Owner 2026-12-27: "use my chrome scrapper for items - we need to build a giant database".
+    Snapraisal prices from SoldListings (MarketplaceRepository), not from browser_research_comps, so
+    every research row is also filed there: one sold comp per listing at eBay's displayed average sold
+    price, dated at its last sale. ON CONFLICT DO NOTHING: an exact single-sale row from CompsAPI or
+    another collector is never overwritten by an average."""
+    has = conn.execute("select 1 from sqlite_master where type='table' and name='SoldListings'").fetchone()
+    if not has: return 0
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    rows = []
+    for (_owner, query, _market, _i, title, url, price, ship, units, last_sold, _stamp) in entries:
+        m = ITEM_ID.search(url or '')
+        clean = TITLE_JUNK.sub('', title or '').strip()
+        if not m or not price or price <= 0 or not clean or not last_sold: continue
+        raw = json.dumps({'source': 'ebay-product-research', 'item_id': m[1], 'title': clean,
+                          'avg_sold_price': price / 100, 'avg_shipping': None if ship is None else ship / 100,
+                          'units_sold': units, 'last_sold': last_sold, 'query': query}, separators=(',', ':'))
+        rows.append((m[1], clean, price / 100, None if ship is None else ship / 100, last_sold + 'T00:00:00+00:00',
+                     'https://www.ebay.com/itm/' + m[1], query, now, raw))
+    conn.executemany("""insert into SoldListings(ItemId,Title,Price,Shipping,SoldDate,ItemUrl,SearchKeyword,DateCollected,RawJson)
+        values(?,?,?,?,?,?,?,?,?) on conflict(ItemId) do nothing""", rows)
+    return len(rows)
 
 
 def save_snapshot(raw, database=MARKETPLACE_DB):

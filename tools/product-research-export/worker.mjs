@@ -28,9 +28,9 @@ function nextChainDelay() {
   return rand(2_500, 11_000); // ordinary irregular gap, 2.5-11s
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-// Owner order 2026-12-20: "turn it off for now". Hard stop for the automatic sweep, whatever the
-// popup checkbox says. Manual searches from the popup still work. Set to false to turn it back on.
-const SWEEP_OFF = true;
+// 2026-12-20 the owner said "turn it off for now"; 2026-12-27 he turned it back on ("use my chrome
+// scrapper for items - we need to build a giant database"). Set to true for a hard stop.
+const SWEEP_OFF = false;
 const SWEEP_OFF_DETAIL = 'Automatic research is turned off.';
 // Quiet hours (owner's rule): the automatic sweep pauses from 9pm to 10am Eastern.
 // Computed in America/New_York so it holds whatever time zone the machine is set to.
@@ -315,7 +315,7 @@ async function checkIdle() {
       ? 'Checking sold listings for ' + term + '…'
       : minerIndex < MINER_COUNT
         ? 'Checking miner ' + (minerIndex + 1) + ' of ' + MINER_COUNT + ' · ' + term
-        : 'Checking best-seller keyword ' + (minerIndex - MINER_COUNT + 1) + ' of ' +
+        : 'Checking item ' + (minerIndex - MINER_COUNT + 1) + ' of ' +
           (PRIORITY_TERMS.length - MINER_COUNT) + ' · ' + term;
     state = { ...state, attemptedAt: Date.now(), lastTerm: term, detail };
     await saveIdle(state);
