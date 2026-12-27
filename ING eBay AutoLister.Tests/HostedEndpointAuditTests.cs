@@ -440,7 +440,9 @@ public class HostedEndpointAuditTests : IDisposable
         // /api/auth/guest makes a throwaway account and signs the browser in to it. Antiforgery token
         // required like the other auth endpoints; three starts a day per connection, each account on
         // the ordinary daily AI limit.
-        Assert.Equal(32, open);
+        // 2026-12-27 (53a9164): GET /connect-ebay starts eBay consent in the browser. It checks the
+        // session itself and sends anyone not signed in to the sign-in page.
+        Assert.Equal(33, open);
     }
 
     /// <summary>
