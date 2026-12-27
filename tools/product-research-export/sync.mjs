@@ -34,3 +34,15 @@ export async function syncResearch() {
     }
   }
 }
+
+// The recursive bot's comps planner (BackgroundBots/comps_planner.py) writes the searches Claude judged most
+// valuable; the bridge serves them here. Searched before the fixed lists. Null when the bridge is down.
+export async function fetchPlan() {
+  try {
+    const response = await fetch('http://127.0.0.1:9476/v1/plan', { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    const plan = await response.json();
+    const terms = Array.isArray(plan?.terms) ? plan.terms.filter(t => typeof t === 'string' && t.trim().length >= 2).slice(0, 200) : [];
+    return terms.length && typeof plan.updated === 'string' ? { updated: plan.updated, terms } : null;
+  } catch { return null; }
+}

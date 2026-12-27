@@ -1,4 +1,4 @@
-import { queueResearchPage, syncResearch } from './sync.mjs';
+import { fetchPlan, queueResearchPage, syncResearch } from './sync.mjs';
 import { captureProductResearch } from './capture.mjs';
 import { PRIORITY_TERMS, MINER_COUNT } from './mining-models.mjs';
 import { addPage, fileName, toCsv, toJson } from './export.mjs';
@@ -299,6 +299,7 @@ async function checkIdle() {
   let state;
   let term;
   let nextMinerIndex;
+  let planNext;
   let chain = false;
   try {
     await syncResearch();
@@ -308,10 +309,16 @@ async function checkIdle() {
     if (task.cancelled) return;
     term = nextIdleSearch(settings, state);
     if (!term) return;
+    // Claude's plan first (a new plan restarts at its top), then the fixed lists.
+    const plan = await fetchPlan();
+    if (plan && plan.updated !== state.planUpdated) state = { ...state, planUpdated: plan.updated, planIndex: 0 };
+    const planIndex = Number.isInteger(state.planIndex) ? state.planIndex : 0;
+    const planTerm = plan && planIndex < plan.terms.length ? plan.terms[planIndex] : null;
+    if (planTerm) { term = planTerm; planNext = planIndex + 1; }
     const minerIndex = minerPriorityIndex(state);
-    const inPriority = minerIndex < PRIORITY_TERMS.length;
+    const inPriority = !planTerm && minerIndex < PRIORITY_TERMS.length;
     if (inPriority) nextMinerIndex = minerIndex + 1;
-    const detail = !inPriority
+    const detail = planTerm ? 'Claude plan ' + planNext + ' of ' + plan.terms.length + ' · ' + term : !inPriority
       ? 'Checking sold listings for ' + term + '…'
       : minerIndex < MINER_COUNT
         ? 'Checking miner ' + (minerIndex + 1) + ' of ' + MINER_COUNT + ' · ' + term
@@ -321,14 +328,14 @@ async function checkIdle() {
     await saveIdle(state);
     // One page per term: eBay sorts by units sold, so page 1 is the strongest price signal.
     // Chain straight to the next term so the whole priority list is swept in a single pass.
-    chain = inPriority && nextMinerIndex < PRIORITY_TERMS.length;
+    chain = planTerm ? true : inPriority && nextMinerIndex < PRIORITY_TERMS.length;
     const page = await soldCapture(task, term, Date.now() + JOB_TIMEOUT_MS, async () => {}, 1);
     stopIfCancelled(task);
     if (page) { await queueResearchPage(page); await syncResearch(); }
     const scan = toIdleScan(term, page);
     const scans = storeIdleScan(state.scans, scan, settings);
     const n = scan.items.length;
-    await saveIdle({ ...state, ...minerProgress(state, nextMinerIndex), scans, detail: n
+    await saveIdle({ ...state, ...minerProgress(state, nextMinerIndex), ...(planNext ? { planIndex: planNext } : {}), scans, detail: n
       ? 'Ranked ' + n + ' results for ' + term + '.'
       : 'eBay returned no results with a sold quantity for ' + term + '.' });
     const ranked = rankIdleItems(scans, settings);
@@ -339,8 +346,10 @@ async function checkIdle() {
       const wasCancelled = error instanceof ResearchCancelled;
       const requiresSignIn = error instanceof ResearchAccessError;
       const advance = !wasCancelled && !requiresSignIn && nextMinerIndex !== undefined;
-      chain = advance && nextMinerIndex < PRIORITY_TERMS.length;
+      const advancePlan = !wasCancelled && !requiresSignIn && planNext !== undefined;
+      chain = advancePlan || (advance && nextMinerIndex < PRIORITY_TERMS.length);
       await saveIdle({ ...state, ...minerProgress(state, advance ? nextMinerIndex : undefined),
+        ...(advancePlan ? { planIndex: planNext } : {}),
         requiresSignIn, detail: wasCancelled
         ? 'Background research paused.'
         : error instanceof Error ? error.message : 'The idle search could not finish.' });

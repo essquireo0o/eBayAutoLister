@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 PORT = 9476
+PLAN_FILE = pathlib.Path(r'C:\INGListing\Data\research\claude_plan.json')  # written by BackgroundBots/comps_planner.py
 LIMIT = 512 * 1024
 MARKETPLACE_DB = pathlib.Path(r'C:\INGListing\Data\Marketplace.db')
 
@@ -149,7 +150,7 @@ def serve(extension_id, remote_host=None):
         def respond(self, code, body=None):
             self.send_response(code)
             self.send_header('Access-Control-Allow-Origin', origin)
-            self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', 'Content-Type')
             self.send_header('Cache-Control', 'no-store')
             result = b'' if body is None else json.dumps(body).encode()
@@ -160,6 +161,18 @@ def serve(extension_id, remote_host=None):
 
         def allowed(self):
             return self.path == '/v1/research' and self.headers.get('Origin') == origin
+
+        def do_GET(self):
+            # The comps planner's search list for the extension. Read-only, extension origin only.
+            if self.path != '/v1/plan' or self.headers.get('Origin') not in (None, origin):
+                self.respond(403, {'ok': False})
+                return
+            try:
+                plan = json.loads(PLAN_FILE.read_text(encoding='utf-8'))
+                terms = [t for t in plan.get('terms', []) if isinstance(t, str)][:200]
+                self.respond(200, {'ok': True, 'updated': str(plan.get('updated', '')), 'terms': terms})
+            except (OSError, ValueError):
+                self.respond(200, {'ok': True, 'updated': '', 'terms': []})
 
         def do_OPTIONS(self):
             self.respond(204 if self.allowed() else 403)

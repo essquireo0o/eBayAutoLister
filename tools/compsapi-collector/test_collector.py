@@ -78,6 +78,13 @@ class Tests(unittest.TestCase):
    row=c.select_job(self.state,time.time());picked.append(row['category'])
    with self.state:c.record_dispatch(self.state,row['category'])
   self.assertEqual(picked,['antiques','coins','tools']*2)
+ def test_claude_plan_jobs_run_before_miners_and_categories(self):
+  with self.state:
+   for category in ['coins','mining',c.PLANNED]:
+    self.state.execute('insert into jobs(category,query,condition,start,end) values(?,?,?,?,?)',(category,category,'used','2026-11-01','2026-11-30'))
+  self.assertEqual(c.select_job(self.state,time.time())['category'],c.PLANNED)
+  with self.state:self.state.execute("update jobs set status='done' where category=?",(c.PLANNED,))
+  self.assertEqual(c.select_job(self.state,time.time())['category'],'mining')
  def test_completed_categories_not_reseeded_next_day(self):
   p=pathlib.Path(self.tmp.name)/'seeds.json';p.write_text(json.dumps({'mining':'Antminer','coins':'coin'}));c.seed(self.state,p)
   with self.state:self.state.execute("update meta set value='2026-01-01' where key='seeded_day'");self.state.execute("update jobs set status='done'")

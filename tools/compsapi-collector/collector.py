@@ -75,13 +75,17 @@ def seed(c,path):
  log('seeded',keywords=len(terms),categories=len(lists),jobs=len(terms)*len(CONDITIONS))
 def metric(c,key,value):c.execute('insert into metrics values(?,?) on conflict(key) do update set value=value+excluded.value',(key,value))
 
+PLANNED='claude_plan'
 def select_job(state,now):
  """Finish available miner backfill, then rotate other unfinished categories."""
  eligible="status='pending' and available_at<=? and id not in(select job_id from pending_pages)"
  categories=[r[0] for r in state.execute('select distinct category from jobs where '+eligible,(now,))]
  if not categories:return None
- others=[category for category in categories if category!='mining']
- if 'mining' in categories:category='mining'
+ others=[category for category in categories if category not in('mining',PLANNED)]
+ # Owner 2026-12-27: the recursive bot's comps planner (BackgroundBots/comps_planner.py) picks the searches
+ # Claude judges most valuable for appraisals; those jobs run before everything else.
+ if PLANNED in categories:category=PLANNED
+ elif 'mining' in categories:category='mining'
  else:
   turns={r['category']:r['turn'] for r in state.execute('select category,turn from category_turns')}
   category=min(others or categories,key=lambda name:(turns.get(name,0),name))
