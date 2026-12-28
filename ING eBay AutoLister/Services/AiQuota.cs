@@ -582,6 +582,8 @@ public static class AiQuota
     public static void AddAiQuota(WebApplicationBuilder builder, bool? hosted = null)
     {
         var limit = LimitFrom(builder.Configuration);
+        if (LaunchListingQuota.IsEnabled(builder.Configuration))
+            limit = Math.Max(limit, DefaultProDailyLimit);
 
         if (!(hosted ?? HostedAuth.IsHostedBuild) || limit <= 0)
         {

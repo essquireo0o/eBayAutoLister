@@ -332,6 +332,8 @@ builder.Services.AddSingleton<DraftStore>();
 // its in-flight leases live in memory, and a per-request instance would hold no lease at all.
 builder.Services.AddSingleton<WorkRecoveryStore>();
 builder.Services.AddSingleton<PublishGuard>();
+if (HostedAuth.IsHostedBuild && LaunchListingQuota.IsEnabled(builder.Configuration))
+    builder.Services.AddSingleton(sp => new LaunchListingQuota(sp.GetRequiredService<ListingDatabase>()));
 builder.Services.AddSingleton<LicenseService>();
 builder.Services.AddSingleton<StripeService>();
 builder.Services.AddSingleton<AnalyticsStore>();
@@ -11141,6 +11143,17 @@ app.MapPost("/api/listing/post", async (PostListingRequest req, EbayService ebay
 // plain failure invites the seller to press Publish again, and the outcome is two live listings for
 // one physical item: two insertion fees, two audiences, and an oversell the moment one sells. So on
 // exactly those failures the app looks at the account before it says anything.
+app.MapGet("/api/listing/quota", (HttpContext context) =>
+{
+    if (context.RequestServices.GetService<LaunchListingQuota>() is not { } quota ||
+        HostedAuth.CurrentUserId(context) is not { } owner)
+        return Results.Ok(new { enabled = false });
+
+    var now = DateTimeOffset.UtcNow;
+    return Results.Ok(new { enabled = true, limit = LaunchListingQuota.DailyLimit,
+        remaining = quota.Remaining(owner, now), resetsAt = AiUsageStore.ResetAfter(now) });
+});
+
 app.MapPost("/api/listing/publish", async (PostListingRequest req, EbayService ebay, ActionLog log,
     CredentialsStore store, LicenseService license, PublishGuard guard,
     CategoryMemoryStore categoryMemory, DealStore deals, CostBasisStore costBasis,
@@ -11200,30 +11213,41 @@ app.MapPost("/api/listing/publish", async (PostListingRequest req, EbayService e
             Retryable = false,
         });
 
+    var quota = publishHttp.RequestServices.GetService<LaunchListingQuota>();
+    string? slot = null;
+    if (quota is not null)
+    {
+        if (HostedAuth.CurrentUserId(publishHttp) is not { } owner)
+        {
+            guard.Failed(fingerprint, req.WorkKey, "Sign in to publish.", req.Title);
+            return Results.Unauthorized();
+        }
+        var now = DateTimeOffset.UtcNow;
+        try
+        {
+            slot = quota.TryReserve(owner, now);
+        }
+        catch
+        {
+            guard.Failed(fingerprint, req.WorkKey, "Could not check the daily listing limit.", req.Title);
+            throw;
+        }
+        if (slot is null)
+        {
+            const string message = "You have reached the 10-listing daily limit. Your draft is ready to publish when it resets.";
+            guard.Failed(fingerprint, req.WorkKey, message, req.Title);
+            var reset = AiUsageStore.ResetAfter(now);
+            publishHttp.Response.Headers.RetryAfter = Math.Ceiling((reset - now).TotalSeconds)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Results.Json(new { error = message, code = "daily_listing_limit", resetsAt = reset },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+    }
+
+    PublishListingResult result;
     try
     {
-        var result = await ebay.PublishListingAsync(req);
-        guard.Succeeded(fingerprint, req.WorkKey, result.ListingId);
-        // The last step of the getting-started path, and the only one that ends in something a
-        // buyer can pay for. Reached from eBay's own answer, so it cannot be ticked by a publish
-        // that failed — and only from here, never from the duplicate-guard's "already live" reply,
-        // which is a publish that did not happen.
-        onboarding.Reach(OnboardingProgress.Milestones.Published);
-        // A live listing is the seller's category decision, proven. Recorded here and nowhere else
-        // on this path: a publish that failed teaches nothing, and a reconciled one below went out
-        // under a category the app never saw confirmed.
-        categoryMemory.Remember(req.Title, req.CategoryId, req.Category);
-
-        // The one instant when both halves of the join exist: the SKU the seller's draft carried,
-        // and the listing ID eBay has just minted. What the item cost stops waiting for somebody to
-        // type it in at midnight.
-        var costLink = LinkPublishedCost(result.Sku, result.ListingId, req.Price, deals, costBasis, earnings, log);
-
-        var listingUrl = !string.IsNullOrEmpty(result.ListingId)
-            ? $"https://www.ebay.com/itm/{result.ListingId}"
-            : "";
-        log.Add("Info", "eBay listing published live", $"Listing ID: {result.ListingId}; Offer ID: {result.OfferId}; SKU: {result.Sku}");
-        return Results.Ok(new { result.OfferId, result.ListingId, result.Sku, listingUrl, costMessage = costLink });
+        result = await ebay.PublishListingAsync(req);
     }
     catch (Exception ex)
     {
@@ -11231,45 +11255,80 @@ app.MapPost("/api/listing/publish", async (PostListingRequest req, EbayService e
         guard.Failed(fingerprint, req.WorkKey, failure.Technical, req.Title);
         log.Add("Warning", "eBay publish failed", $"{failure.Kind} — {failure.Technical}");
 
-        // Only these three can lie about the outcome. An eBay rejection is a definite no: nothing was
-        // created, so looking for it would only risk matching some earlier listing with the same title.
-        if (failure.Kind is FailureKind.Timeout or FailureKind.Network or FailureKind.UpstreamServerError)
+        if (failure.Kind is FailureKind.Timeout or FailureKind.Network or FailureKind.UpstreamServerError ||
+            ex is OperationCanceledException)
         {
             var found = await TryFindJustPublishedAsync(ebay, log, req.Title);
-            if (found is not null)
+            if (found is null)
             {
-                guard.Succeeded(fingerprint, req.WorkKey, found.ListingId);
-                // It is live. The error was in hearing the answer, not in the publish.
-                onboarding.Reach(OnboardingProgress.Milestones.Published);
-                log.Add("Info", "Publish reconciled after a failed response",
-                    $"eBay had created listing {found.ListingId} despite the error — no duplicate was made.");
-                return Results.Ok(new
+                // Retain the reservation until reset while the outcome is uncertain.
+                return FailureJson(failure with
                 {
-                    offerId = found.OfferId,
-                    listingId = found.ListingId,
-                    sku = found.Sku,
-                    listingUrl = string.IsNullOrEmpty(found.ListingUrl)
-                        ? $"https://www.ebay.com/itm/{found.ListingId}"
-                        : found.ListingUrl,
-                    reconciled = true,
-                    message = "The connection to eBay dropped before it confirmed — but the listing did go "
-                            + "live. It is shown below. Nothing was published twice.",
+                    WhatHappened = failure.WhatHappened + " We checked your active listings and could not confirm it.",
+                    WhatToDo = "Check eBay again before retrying. Your draft is saved.",
+                    Retryable = false,
                 });
             }
 
-            return FailureJson(failure with
+            UpdateLaunchSlot(quota, slot, found.ListingId, log);
+            guard.Succeeded(fingerprint, req.WorkKey, found.ListingId);
+            onboarding.Reach(OnboardingProgress.Milestones.Published);
+            log.Add("Info", "Publish reconciled after a failed response", $"eBay created listing {found.ListingId}.");
+            return Results.Ok(new
             {
-                WhatHappened = failure.WhatHappened + " The app then checked your active listings and did not "
-                             + "find it, so it does not appear to have gone live.",
-                WhatToDo = "Publishing again is safe — the check above found no listing for it. Your listing is "
-                         + "saved and still on screen.",
-                Retryable = true,
+                offerId = found.OfferId,
+                listingId = found.ListingId,
+                sku = found.Sku,
+                listingUrl = string.IsNullOrEmpty(found.ListingUrl)
+                    ? $"https://www.ebay.com/itm/{found.ListingId}"
+                    : found.ListingUrl,
+                reconciled = true,
+                message = "eBay created the listing despite the connection error. You can open it below.",
             });
         }
 
+        UpdateLaunchSlot(quota, slot, null, log);
         return FailureJson(failure);
     }
+
+    UpdateLaunchSlot(quota, slot, result.ListingId, log);
+    guard.Succeeded(fingerprint, req.WorkKey, result.ListingId);
+    // The last step of the getting-started path, and the only one that ends in something a
+    // buyer can pay for. Reached from eBay's own answer, so it cannot be ticked by a publish
+    // that failed — and only from here, never from the duplicate-guard's "already live" reply,
+    // which is a publish that did not happen.
+    onboarding.Reach(OnboardingProgress.Milestones.Published);
+    // A live listing is the seller's category decision, proven. Recorded here and nowhere else
+    // on this path: a publish that failed teaches nothing, and a reconciled one below went out
+    // under a category the app never saw confirmed.
+    categoryMemory.Remember(req.Title, req.CategoryId, req.Category);
+
+    // The one instant when both halves of the join exist: the SKU the seller's draft carried,
+    // and the listing ID eBay has just minted. What the item cost stops waiting for somebody to
+    // type it in at midnight.
+    var costLink = LinkPublishedCost(result.Sku, result.ListingId, req.Price, deals, costBasis, earnings, log);
+
+    var listingUrl = !string.IsNullOrEmpty(result.ListingId)
+        ? $"https://www.ebay.com/itm/{result.ListingId}"
+        : "";
+    log.Add("Info", "eBay listing published live", $"Listing ID: {result.ListingId}; Offer ID: {result.OfferId}; SKU: {result.Sku}");
+    return Results.Ok(new { result.OfferId, result.ListingId, result.Sku, listingUrl, costMessage = costLink });
 });
+
+static void UpdateLaunchSlot(LaunchListingQuota? quota, string? slot, string? listingId, ActionLog log)
+{
+    if (quota is null || slot is null) return;
+    try
+    {
+        if (listingId is null) quota.Release(slot);
+        else quota.Confirm(slot, listingId);
+    }
+    catch (Exception ex)
+    {
+        // eBay's result stands. The existing reservation still prevents exceeding the cap.
+        log.Add("Warning", "Launch listing quota update failed", ex.Message);
+    }
+}
 
 // Answers "is it actually live?" — used both after a failed publish and by the seller's own
 // Check eBay button.

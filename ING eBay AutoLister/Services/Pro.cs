@@ -323,12 +323,15 @@ public static class Pro
             if (store is null || HostedAuth.CurrentUserId(ctx) is not { } id)
                 return Results.Ok(new { enabled = false, pro = false, price });
             var until = store.ActiveUntil(id);
-            var ready = ctx.RequestServices.GetRequiredService<PayPalClient>().Configured;
+            var ready = !LaunchListingQuota.IsEnabled(config) &&
+                ctx.RequestServices.GetRequiredService<PayPalClient>().Configured;
             return Results.Ok(new { enabled = ready, pro = until is not null, expiresAt = until, price });
         });
 
         app.MapPost("/api/pro/checkout", async (HttpContext ctx, IConfiguration config, ILogger<PayPalClient> log) =>
         {
+            if (LaunchListingQuota.IsEnabled(config))
+                return Results.Json(new { error = "Snapraisal is free during our launch period." }, statusCode: 409);
             var paypal = ctx.RequestServices.GetService<PayPalClient>();
             if (paypal is null || !paypal.Configured || HostedAuth.CurrentUserId(ctx) is not { } id)
                 return Results.Json(new { error = "Payments are not switched on yet." }, statusCode: 503);
