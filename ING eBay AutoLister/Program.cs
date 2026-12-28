@@ -11143,10 +11143,13 @@ app.MapPost("/api/listing/post", async (PostListingRequest req, EbayService ebay
 // plain failure invites the seller to press Publish again, and the outcome is two live listings for
 // one physical item: two insertion fees, two audiences, and an oversell the moment one sells. So on
 // exactly those failures the app looks at the account before it says anything.
+static bool IsLaunchGuest(HttpContext context) =>
+    HostedAuth.IsGuestEmail(context.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value);
+
 app.MapGet("/api/listing/quota", (HttpContext context) =>
 {
     if (context.RequestServices.GetService<LaunchListingQuota>() is not { } quota ||
-        HostedAuth.CurrentUserId(context) is not { } owner)
+        HostedAuth.CurrentUserId(context) is not { } owner || IsLaunchGuest(context))
         return Results.Ok(new { enabled = false });
 
     var now = DateTimeOffset.UtcNow;
@@ -11221,6 +11224,12 @@ app.MapPost("/api/listing/publish", async (PostListingRequest req, EbayService e
         {
             guard.Failed(fingerprint, req.WorkKey, "Sign in to publish.", req.Title);
             return Results.Unauthorized();
+        }
+        if (IsLaunchGuest(publishHttp))
+        {
+            const string message = "Sign in to your free Snapraisal account to publish. Your draft is ready when you return.";
+            guard.Failed(fingerprint, req.WorkKey, message, req.Title);
+            return Results.Json(new { error = message }, statusCode: StatusCodes.Status403Forbidden);
         }
         var now = DateTimeOffset.UtcNow;
         try
