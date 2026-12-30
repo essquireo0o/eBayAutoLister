@@ -442,7 +442,8 @@ public class HostedEndpointAuditTests : IDisposable
         // the ordinary daily AI limit.
         // 2026-12-27 (53a9164): GET /connect-ebay starts eBay consent in the browser. It checks the
         // session itself and sends anyone not signed in to the sign-in page.
-        Assert.Equal(33, open);
+        // Mobile relay return queues only a pickup reference. The separate claim requires a signed-in owner.
+        Assert.Equal(34, open);
     }
 
     /// <summary>

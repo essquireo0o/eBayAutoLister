@@ -103,7 +103,8 @@ public sealed class EbayOAuthSessionLedger
     /// <summary>Recent sessions kept. Small on purpose — this is a short queue, not a store.</summary>
     private const int Capacity = 8;
 
-    private sealed record Entry(string Id, DateTimeOffset IssuedAt, DateTimeOffset? ConsumedAt, long? Owner);
+    private sealed record Entry(string Id, DateTimeOffset IssuedAt, DateTimeOffset? ConsumedAt, long? Owner,
+        bool Mobile, string? Pickup = null, bool Claiming = false);
 
     private readonly object _sync = new();
     private readonly List<Entry> _entries = [];
@@ -113,13 +114,13 @@ public sealed class EbayOAuthSessionLedger
     /// (or nothing at all) on the desktop. Remembered so <see cref="Check"/> can refuse to finish
     /// it for anybody else.
     /// </param>
-    public void Issue(string id, DateTimeOffset now, long? owner = null)
+    public void Issue(string id, DateTimeOffset now, long? owner = null, bool mobile = false)
     {
         if (string.IsNullOrWhiteSpace(id)) return;
         lock (_sync)
         {
             _entries.RemoveAll(e => e.Id == id);
-            _entries.Add(new Entry(id, now, null, owner));
+            _entries.Add(new Entry(id, now, null, owner, mobile));
             // The cap is per owner. One shared queue of eight on a server would let nine people
             // pressing Connect in the same quarter of an hour push the first one's sign-in out
             // from under them while they are still on eBay's consent screen.
@@ -159,6 +160,45 @@ public sealed class EbayOAuthSessionLedger
             var index = _entries.FindIndex(e => e.Id == id);
             if (index >= 0 && _entries[index].ConsumedAt is null)
                 _entries[index] = _entries[index] with { ConsumedAt = now };
+        }
+    }
+
+    // The browser can deliver the relay reference, but only the signed-in app that
+    // started the flow can claim it and attach the grant to its seller account.
+    public bool QueueMobileReturn(string? id, string? pickup, DateTimeOffset now)
+    {
+        if (pickup is not { Length: 64 } || !pickup.All(Uri.IsHexDigit)) return false;
+        lock (_sync)
+        {
+            var index = _entries.FindIndex(e => e.Id == id && e.Mobile && e.Owner.HasValue);
+            if (index < 0 || now - _entries[index].IssuedAt > Lifetime) return false;
+            var entry = _entries[index];
+            if (!entry.ConsumedAt.HasValue && entry.Pickup is null)
+                _entries[index] = entry with { Pickup = pickup };
+            return true;
+        }
+    }
+
+    public (string State, string? Pickup) BeginMobileClaim(string? id, DateTimeOffset now, long owner)
+    {
+        lock (_sync)
+        {
+            var index = _entries.FindIndex(e => e.Id == id && e.Mobile && e.Owner == owner);
+            if (index < 0 || now - _entries[index].IssuedAt > Lifetime) return ("expired", null);
+            var entry = _entries[index];
+            if (entry.ConsumedAt.HasValue) return ("connected", null);
+            if (entry.Pickup is null || entry.Claiming) return ("pending", null);
+            _entries[index] = entry with { Claiming = true };
+            return ("ready", entry.Pickup);
+        }
+    }
+
+    public void EndMobileClaim(string? id, long owner)
+    {
+        lock (_sync)
+        {
+            var index = _entries.FindIndex(e => e.Id == id && e.Mobile && e.Owner == owner);
+            if (index >= 0) _entries[index] = _entries[index] with { Claiming = false };
         }
     }
 

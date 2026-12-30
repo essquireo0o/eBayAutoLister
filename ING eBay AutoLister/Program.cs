@@ -9449,6 +9449,28 @@ app.MapGet("/api/ebay/auth-url", (EbayService ebay) =>
         : Results.Ok(new { url = result.Url });
 });
 
+app.MapPost("/api/ebay/mobile/start", (HttpContext ctx, EbayService ebay) =>
+{
+    if (!HostedAuth.IsHostedBuild) return Results.NotFound();
+    if (HostedAuth.CurrentUserId(ctx) is null) return Results.Unauthorized();
+    ctx.Response.Headers.CacheControl = "no-store";
+    var result = ebay.CreateAuthorizationUrl(mobile: true);
+    return result.Problem is { } problem
+        ? Results.BadRequest(new { error = problem.Reason })
+        : Results.Ok(new { url = result.Url, session = result.Session });
+});
+
+app.MapPost("/api/ebay/mobile/claim", async (string? session, HttpContext ctx, EbayService ebay,
+    OnboardingStore onboarding) =>
+{
+    if (!HostedAuth.IsHostedBuild) return Results.NotFound();
+    if (HostedAuth.CurrentUserId(ctx) is null) return Results.Unauthorized();
+    ctx.Response.Headers.CacheControl = "no-store";
+    var state = await ebay.ClaimMobileRelayAsync(session, ctx.RequestAborted);
+    if (state == "connected") onboarding.RecordEbayCheck(EbayLinkCheck.Untested);
+    return Results.Ok(new { state });
+});
+
 // Start consent in the same browser that receives eBay's return, so its Snapraisal
 // session cookie is present when the protected finish endpoint claims the pickup.
 app.MapGet("/connect-ebay", (HttpContext ctx, EbayService ebay) =>
@@ -9536,24 +9558,40 @@ app.MapGet("/api/ebay/callback", async (string? code, string? state, EbayService
 // in EbayService.CompleteRelaySignInAsync, which records the outcome so /api/ebay/status can still
 // explain it after this redirect has been navigated away from.
 //
+// Mobile returns only queue an opaque relay reference for a known app attempt. The signed-in
+// phone claims it separately. Every legacy browser return still requires a signed-in owner.
 // THE LINE THIS ENDPOINT TURNS ON. What is about to be claimed is one seller's eighteen-month grant
 // to list and sell on their eBay account, and the only thing on this request that says whose it is
 // is the session cookie. On the hosted build the store writes to the signed-in user's encrypted row
 // (PerUserCredentialsSource) and answers a write with no user by dropping it — so a sign-in
 // completed by a stranger would spend the one-time pickup, store nothing, and report success. The
-// fallback authorization policy already refuses an anonymous caller here, which is why this guard
-// has nothing to do in practice; it is written down anyway, because the cost of it stopping being
-// true — somebody marking this endpoint AllowAnonymous to fix an OAuth redirect — is one eBay
-// account shared by everybody who signs up.
+// authenticated mobile claim and browser paths both enforce that owner immediately before any token
+// exchange. An anonymous browser can never exchange a relay reference or write credentials.
 app.MapGet("/api/ebay/finish", async (string? session, string? pickup, EbayService ebay,
     OnboardingStore onboarding, HttpContext ctx) =>
 {
-    if (HostedAuth.IsHostedBuild && HostedAuth.CurrentUserId(ctx) is null)
+    if (HostedAuth.IsHostedBuild)
     {
-        // Not a 401: this is a browser tab at the end of an OAuth round trip, and a status code is
-        // a blank page. The sign-in page knows how to send them back to the app afterwards.
-        ctx.Response.Redirect($"{HostedAuth.SignInPath}?ebay_error=not_signed_in");
-        return;
+        ctx.Response.Headers.CacheControl = "no-store";
+        ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if (ebay.QueueMobileRelayReturn(session, pickup))
+        {
+            ctx.Response.ContentType = "text/html; charset=utf-8";
+            await ctx.Response.WriteAsync("""
+                <!doctype html><html lang="en"><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Return to Snapraisal</title></head>
+                <body style="font: 18px system-ui; max-width: 32rem; margin: 15vh auto; padding: 0 1.25rem">
+                <h1>Return to Snapraisal</h1><p>Tap <strong>Done</strong> to finish connecting your eBay account.</p>
+                </body></html>
+                """, ctx.RequestAborted);
+            return;
+        }
+        if (HostedAuth.CurrentUserId(ctx) is null)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
     }
 
     var status = await ebay.CompleteRelaySignInAsync(session, pickup, ctx.RequestAborted);
@@ -9562,7 +9600,7 @@ app.MapGet("/api/ebay/finish", async (string? session, string? pickup, EbayServi
     ctx.Response.Redirect(status.Stage == EbaySignInStage.Connected
         ? $"/?ebay_connected=1&ebay_status={Uri.EscapeDataString(status.Code)}"
         : $"/?ebay_error={Uri.EscapeDataString(status.Code)}");
-});
+}).AllowAnonymous();
 
 app.MapPost("/api/ebay/token", async (EbayAuthRequest req, EbayService ebay, CredentialsStore store,
     OnboardingStore onboarding) =>

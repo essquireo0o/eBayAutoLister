@@ -65,6 +65,49 @@ public class EbayRelaySignInTests : IDisposable
         Assert.Equal("refresh-xyz", reloaded.GetRefreshToken());
     }
 
+
+    [Fact]
+    public async Task Mobile_return_from_anonymous_browser_only_links_the_account_that_started_it()
+    {
+        var store = ConfiguredStore();
+        long? owner = 22;
+        var handler = new ScriptedHttpHandler().Then(HttpStatusCode.OK, Tokens);
+        var ebay = new EbayService(store, new StubHttpClientFactory(handler), new ActionLog(),
+            userScope: UserScope.PerUser(() => owner));
+        var start = ebay.CreateAuthorizationUrl(mobile: true);
+        Assert.True(start.Ok);
+        Assert.Equal("login", QueryHelpers.ParseQuery(new Uri(start.Url!).Query)["prompt"].ToString());
+        Assert.Equal("pending", await ebay.ClaimMobileRelayAsync(start.Session, default));
+
+        owner = null;
+        Assert.False(ebay.QueueMobileRelayReturn(start.Session, "not-the-relay-format"));
+        Assert.True(ebay.QueueMobileRelayReturn(start.Session, new string('a', 64)));
+        Assert.Empty(store.GetUserToken());
+        Assert.Equal("expired", await ebay.ClaimMobileRelayAsync(start.Session, default));
+
+        owner = 23;
+        Assert.Equal("expired", await ebay.ClaimMobileRelayAsync(start.Session, default));
+        Assert.Equal(0, handler.Calls);
+        Assert.Empty(store.GetUserToken());
+
+        owner = 22;
+        Assert.Equal("connected", await ebay.ClaimMobileRelayAsync(start.Session, default));
+        Assert.Equal("refresh-xyz", store.GetRefreshToken());
+        Assert.Equal("connected", await ebay.ClaimMobileRelayAsync(start.Session, default));
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public void Normal_browser_and_expired_mobile_sessions_cannot_queue_an_anonymous_return()
+    {
+        var ledger = new EbayOAuthSessionLedger();
+        var now = DateTimeOffset.UtcNow;
+        ledger.Issue("web", now, 22);
+        ledger.Issue("mobile-old", now - EbayOAuthSessionLedger.Lifetime - TimeSpan.FromSeconds(1), 22, mobile: true);
+        Assert.False(ledger.QueueMobileReturn("web", new string('a', 64), now));
+        Assert.False(ledger.QueueMobileReturn("mobile-old", new string('a', 64), now));
+    }
+
     // The redirect routinely beats the relay's own write, so the first read finding nothing is
     // normal — and used to be fatal.
     [Fact]
