@@ -96,6 +96,9 @@ public enum EbaySessionCheck
 /// </remarks>
 public sealed class EbayOAuthSessionLedger
 {
+    public enum BrowserReturn { Unmatched, Manual, App }
+
+    public const string MobileAppReturnUrl = "snapraisal://ebay-return";
     /// <summary>How long a sign-in may stay in flight. Generous: eBay's consent screen can involve
     /// a password, 2FA and a permissions review.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
@@ -104,7 +107,7 @@ public sealed class EbayOAuthSessionLedger
     private const int Capacity = 8;
 
     private sealed record Entry(string Id, DateTimeOffset IssuedAt, DateTimeOffset? ConsumedAt, long? Owner,
-        bool Mobile, string? Pickup = null, bool Claiming = false);
+        bool Mobile, bool ReturnToApp, string? Pickup = null, bool Claiming = false);
 
     private readonly object _sync = new();
     private readonly List<Entry> _entries = [];
@@ -114,13 +117,13 @@ public sealed class EbayOAuthSessionLedger
     /// (or nothing at all) on the desktop. Remembered so <see cref="Check"/> can refuse to finish
     /// it for anybody else.
     /// </param>
-    public void Issue(string id, DateTimeOffset now, long? owner = null, bool mobile = false)
+    public void Issue(string id, DateTimeOffset now, long? owner = null, bool mobile = false, bool returnToApp = false)
     {
         if (string.IsNullOrWhiteSpace(id)) return;
         lock (_sync)
         {
             _entries.RemoveAll(e => e.Id == id);
-            _entries.Add(new Entry(id, now, null, owner, mobile));
+            _entries.Add(new Entry(id, now, null, owner, mobile, returnToApp));
             // The cap is per owner. One shared queue of eight on a server would let nine people
             // pressing Connect in the same quarter of an hour push the first one's sign-in out
             // from under them while they are still on eBay's consent screen.
@@ -165,17 +168,17 @@ public sealed class EbayOAuthSessionLedger
 
     // The browser can deliver the relay reference, but only the signed-in app that
     // started the flow can claim it and attach the grant to its seller account.
-    public bool QueueMobileReturn(string? id, string? pickup, DateTimeOffset now)
+    public BrowserReturn QueueMobileReturn(string? id, string? pickup, DateTimeOffset now)
     {
-        if (pickup is not { Length: 64 } || !pickup.All(Uri.IsHexDigit)) return false;
+        if (pickup is not { Length: 64 } || !pickup.All(Uri.IsHexDigit)) return BrowserReturn.Unmatched;
         lock (_sync)
         {
             var index = _entries.FindIndex(e => e.Id == id && e.Mobile && e.Owner.HasValue);
-            if (index < 0 || now - _entries[index].IssuedAt > Lifetime) return false;
+            if (index < 0 || now - _entries[index].IssuedAt > Lifetime) return BrowserReturn.Unmatched;
             var entry = _entries[index];
             if (!entry.ConsumedAt.HasValue && entry.Pickup is null)
                 _entries[index] = entry with { Pickup = pickup };
-            return true;
+            return entry.ReturnToApp ? BrowserReturn.App : BrowserReturn.Manual;
         }
     }
 

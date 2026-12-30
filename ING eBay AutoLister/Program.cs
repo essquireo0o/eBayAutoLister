@@ -9449,12 +9449,12 @@ app.MapGet("/api/ebay/auth-url", (EbayService ebay) =>
         : Results.Ok(new { url = result.Url });
 });
 
-app.MapPost("/api/ebay/mobile/start", (HttpContext ctx, EbayService ebay) =>
+app.MapPost("/api/ebay/mobile/start", (bool? returnToApp, HttpContext ctx, EbayService ebay) =>
 {
     if (!HostedAuth.IsHostedBuild) return Results.NotFound();
     if (HostedAuth.CurrentUserId(ctx) is null) return Results.Unauthorized();
     ctx.Response.Headers.CacheControl = "no-store";
-    var result = ebay.CreateAuthorizationUrl(mobile: true);
+    var result = ebay.CreateAuthorizationUrl(mobile: true, returnToApp: returnToApp == true);
     return result.Problem is { } problem
         ? Results.BadRequest(new { error = problem.Reason })
         : Results.Ok(new { url = result.Url, session = result.Session });
@@ -9574,7 +9574,14 @@ app.MapGet("/api/ebay/finish", async (string? session, string? pickup, EbayServi
     {
         ctx.Response.Headers.CacheControl = "no-store";
         ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-        if (ebay.QueueMobileRelayReturn(session, pickup))
+        var mobileReturn = ebay.QueueMobileRelayReturn(session, pickup);
+        if (mobileReturn == EbayOAuthSessionLedger.BrowserReturn.App)
+        {
+            // A completion signal only. Tokens are claimed separately by the signed-in app.
+            ctx.Response.Redirect(EbayOAuthSessionLedger.MobileAppReturnUrl);
+            return;
+        }
+        if (mobileReturn == EbayOAuthSessionLedger.BrowserReturn.Manual)
         {
             ctx.Response.ContentType = "text/html; charset=utf-8";
             await ctx.Response.WriteAsync("""

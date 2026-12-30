@@ -123,7 +123,7 @@ public class EbayService(
     /// side, where the wording blames the application and offers no fix. See
     /// <see cref="EbayAuthUrlCheck"/> for what has to line up.
     /// </remarks>
-    public EbayAuthUrlResult CreateAuthorizationUrl(bool mobile = false)
+    public EbayAuthUrlResult CreateAuthorizationUrl(bool mobile = false, bool returnToApp = false)
     {
         var c = creds.Get();
         var problem = EbayAuthUrlCheck.Check(
@@ -151,7 +151,7 @@ public class EbayService(
         // finishing and one ending on a dead localhost tab.
         var session = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLower();
         var now = DateTimeOffset.UtcNow;
-        _sessions.Issue(session, now, SignInOwner, mobile);
+        _sessions.Issue(session, now, SignInOwner, mobile, returnToApp);
 
         SetSignIn(new EbaySignInStatus(
             EbaySignInStage.AwaitingConsent, "awaiting_consent",
@@ -171,7 +171,7 @@ public class EbayService(
         return new EbayAuthUrlResult(consentUrl, null, session);
     }
 
-    public bool QueueMobileRelayReturn(string? session, string? pickup) =>
+    public EbayOAuthSessionLedger.BrowserReturn QueueMobileRelayReturn(string? session, string? pickup) =>
         _sessions.QueueMobileReturn(EbayRelayReturn.SessionFrom(session), pickup, DateTimeOffset.UtcNow);
 
     public async Task<string> ClaimMobileRelayAsync(string? session, CancellationToken ct)

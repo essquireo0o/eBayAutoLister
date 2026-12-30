@@ -80,8 +80,8 @@ public class EbayRelaySignInTests : IDisposable
         Assert.Equal("pending", await ebay.ClaimMobileRelayAsync(start.Session, default));
 
         owner = null;
-        Assert.False(ebay.QueueMobileRelayReturn(start.Session, "not-the-relay-format"));
-        Assert.True(ebay.QueueMobileRelayReturn(start.Session, new string('a', 64)));
+        Assert.Equal(EbayOAuthSessionLedger.BrowserReturn.Unmatched, ebay.QueueMobileRelayReturn(start.Session, "not-the-relay-format"));
+        Assert.Equal(EbayOAuthSessionLedger.BrowserReturn.Manual, ebay.QueueMobileRelayReturn(start.Session, new string('a', 64)));
         Assert.Empty(store.GetUserToken());
         Assert.Equal("expired", await ebay.ClaimMobileRelayAsync(start.Session, default));
 
@@ -104,8 +104,22 @@ public class EbayRelaySignInTests : IDisposable
         var now = DateTimeOffset.UtcNow;
         ledger.Issue("web", now, 22);
         ledger.Issue("mobile-old", now - EbayOAuthSessionLedger.Lifetime - TimeSpan.FromSeconds(1), 22, mobile: true);
-        Assert.False(ledger.QueueMobileReturn("web", new string('a', 64), now));
-        Assert.False(ledger.QueueMobileReturn("mobile-old", new string('a', 64), now));
+        Assert.Equal(EbayOAuthSessionLedger.BrowserReturn.Unmatched, ledger.QueueMobileReturn("web", new string('a', 64), now));
+        Assert.Equal(EbayOAuthSessionLedger.BrowserReturn.Unmatched, ledger.QueueMobileReturn("mobile-old", new string('a', 64), now));
+    }
+
+    [Fact]
+    public void App_return_is_used_only_when_requested_by_the_signed_in_phone()
+    {
+        var ledger = new EbayOAuthSessionLedger();
+        var now = DateTimeOffset.UtcNow;
+        var reference = new string('b', 64);
+        ledger.Issue("native", now, 22, mobile: true, returnToApp: true);
+        ledger.Issue("manual", now, 22, mobile: true);
+        Assert.Equal(EbayOAuthSessionLedger.BrowserReturn.App, ledger.QueueMobileReturn("native", reference, now));
+        Assert.Equal(EbayOAuthSessionLedger.BrowserReturn.Manual, ledger.QueueMobileReturn("manual", reference, now));
+        Assert.Null(ledger.BeginMobileClaim("native", now, 23).Pickup);
+        Assert.Equal(reference, ledger.BeginMobileClaim("native", now, 22).Pickup);
     }
 
     // The redirect routinely beats the relay's own write, so the first read finding nothing is
