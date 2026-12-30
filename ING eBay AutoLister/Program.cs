@@ -9461,7 +9461,7 @@ app.MapGet("/connect-ebay", (HttpContext ctx, EbayService ebay) =>
     var result = ebay.CreateAuthorizationUrl();
     return result.Problem is { } problem
         ? Results.Text(problem.Reason, statusCode: StatusCodes.Status400BadRequest)
-        : Results.Redirect(result.Url!);
+        : Results.Redirect(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(result.Url!, "prompt", "login"));
 }).AllowAnonymous();
 
 // The direct callback: eBay redirects here with the code and this end does the exchange itself,
