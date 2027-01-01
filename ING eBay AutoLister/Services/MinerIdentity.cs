@@ -29,7 +29,9 @@ public sealed partial record MinerIdentity(string Series, string Version, double
     [GeneratedRegex(@"\b((?:KS|KA|KD|DZ|M|S|T|L|Z|E|X|A)\d{1,4})([A-Za-z]{0,5})(\+{0,2})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex SeriesToken();
 
-    [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*([TGMPK])[Hh](?:/?s)?\b")]
+    // Either case: sellers write "21th" as often as "21TH", and a listing whose hashrate went unread
+    // was refused as not stating one (KS5 Pro, 2027-01-01).
+    [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*([TGMPK])H(?:/?s)?\b", RegexOptions.IgnoreCase)]
     private static partial Regex HashrateExplicit();
 
     [GeneratedRegex(@"\b(\d+(?:\.\d+)?)\s*[Tt]\b")]

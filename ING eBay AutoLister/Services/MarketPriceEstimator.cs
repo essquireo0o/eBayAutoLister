@@ -14,8 +14,54 @@ public sealed class MarketPriceEstimator(
     bool calibrationEnabled = true,
     ActionLog? log = null)
 {
-    private const int StrongMatchThreshold = 50; // MatchConfidence floor for a comp to count as "strong"
+    public const int StrongMatchThreshold = 50; // MatchConfidence floor for a comp to count as "strong"
     private const int RecentDays = 90;
+    private const int EnoughRecentSales = 3; // recent sales that price an ordinary item on their own
+    private const int EnoughSales = 8;   // fewer than this in a window and the window is widened
+    private const double AgeHalfLifeDays = 90;
+    private static readonly int[] WindowsInDays = [RecentDays, 180, 365];
+
+    /// <summary>
+    /// The sales from the shortest window (90, 180, 365 days) that holds enough of them, or all of
+    /// them when none does. <paramref name="windowDays"/> is the window used, null for all.
+    /// </summary>
+    /// <remarks>
+    /// Why (owner, 2027-01-01): a used Antminer KS5 was appraised at $1,225 when they sell for $200
+    /// to $400. Two had sold in 90 days, one short of enough, and the old rule then went straight to
+    /// the whole history, where the 2025 sales at $950 to $2,000 outnumbered this year's.
+    /// An undated sale counts as recent, as it always has.
+    /// </remarks>
+    public static List<MarketplaceComparableResult> NearestSales(
+        IReadOnlyList<MarketplaceComparableResult> comps, DateTime nowUtc, out int? windowDays)
+    {
+        foreach (var days in WindowsInDays)
+        {
+            var within = comps.Where(c => c.SoldDate is null || (nowUtc - c.SoldDate.Value).TotalDays <= days).ToList();
+            if (within.Count < EnoughSales) continue;
+            windowDays = days;
+            return within;
+        }
+        windowDays = null;
+        return [.. comps];
+    }
+
+    private static decimal WeightedPercentile(IReadOnlyList<(decimal Price, double Weight)> sales, double percentile)
+    {
+        var sorted = sales.OrderBy(s => s.Price).ToList();
+        var target = sorted.Sum(s => s.Weight) * percentile;
+        var seen = 0.0;
+        foreach (var (price, weight) in sorted)
+        {
+            seen += weight;
+            if (seen >= target) return price;
+        }
+        return sorted[^1].Price;
+    }
+
+    // Once the window has been widened the sales in it are months apart, so a sale counts for half
+    // as much every 90 days: the newest ones lead, and the older ones only fill in behind them.
+    private static double AgeWeight(MarketplaceComparableResult item, DateTime nowUtc) =>
+        item.SoldDate is DateTime sold ? Math.Pow(0.5, Math.Max(0, (nowUtc - sold).TotalDays) / AgeHalfLifeDays) : 1.0;
 
     public async Task<PriceEstimate> EstimateAsync(
         NormalizedProduct target, IReadOnlyList<MarketplaceComparableResult> localComparables,
@@ -32,18 +78,33 @@ public sealed class MarketPriceEstimator(
         // brand/keyword (e.g. a $74 "FANUC GP50 fuse" priced off $1050 FANUC drives).
         var guard = GuardIdentity(target, perUnit);
         var trimmed = MarketplacePricingCalculator.RemovePriceOutliers(guard.Comps);
-
-        var strongRecent = trimmed
+        var strongForStats = trimmed
             .Where(c => c.MatchScore >= StrongMatchThreshold && (c.SoldDate is null || (now - c.SoldDate.Value).TotalDays <= RecentDays))
             .ToList();
-        // Widen the window when recent strong comps are too sparse to trust — this is the "expand
-        // the historical window" behavior the spec asks for when a product has very few recent
-        // sales (confidence is lowered separately, by ConfidenceScoringService).
-        var strongForStats = strongRecent.Count >= 3 ? strongRecent : trimmed.Where(c => c.MatchScore >= StrongMatchThreshold).ToList();
-        if (strongForStats.Count == 0) strongForStats = trimmed;
+        var widened = false;
+
+        // A miner's price follows the coin it mines, so a year-old sale is another market. Its
+        // window is widened a step at a time, and a sale counts for less the older it is. Other
+        // items keep the rule below: tried on the 82-item appraisal set, this one made them no
+        // better (63 right against 65), because steady goods gain from the longer history.
+        var isMiner = MinerIdentity.Parse(!string.IsNullOrWhiteSpace(target.OriginalText) ? target.OriginalText : target.RawText) is not null;
+        if (isMiner)
+        {
+            // The window first, then outliers inside it. Trimming the whole history first let a
+            // year of old, dear sales define "normal" and throw today's prices out as odd.
+            var strong = guard.Comps.Where(c => c.MatchScore >= StrongMatchThreshold).ToList();
+            var inWindow = NearestSales(strong.Count > 0 ? strong : guard.Comps, now, out var windowDays);
+            strongForStats = MarketplacePricingCalculator.RemovePriceOutliers(inWindow);
+            widened = windowDays != RecentDays;
+        }
+        else if (strongForStats.Count < EnoughRecentSales)
+        {
+            strongForStats = trimmed.Where(c => c.MatchScore >= StrongMatchThreshold).ToList();
+            if (strongForStats.Count == 0) strongForStats = trimmed;
+        }
 
         var prices = strongForStats.Select(c => c.SoldPrice).OrderBy(p => p).ToList();
-        var weighted = strongForStats.Select(c => (c.SoldPrice, Weight: WeightFor(c, listingType, now))).ToList();
+        var weighted = strongForStats.Select(c => (c.SoldPrice, Weight: WeightFor(c, listingType, now) * (widened ? AgeWeight(c, now) : 1.0))).ToList();
 
         var estimate = new PriceEstimate
         {
@@ -57,11 +118,16 @@ public sealed class MarketPriceEstimator(
         };
         if (prices.Count > 0)
         {
-            estimate.MedianPrice = Math.Round(MarketplacePricingCalculator.Median(prices), 2);
+            // Over a widened window the plain median and quartiles would still be the old prices,
+            // so they are read off the same age-weighted sales as the expected price.
+            decimal Spread(double percentile) => widened
+                ? WeightedPercentile(weighted, percentile)
+                : MarketplacePricingCalculator.Percentile(prices, percentile);
+            estimate.MedianPrice = Math.Round(Spread(0.5), 2);
             estimate.WeightedMedianPrice = Math.Round(MarketplacePricingCalculator.WeightedMedian(weighted), 2);
             estimate.TrimmedMeanPrice = Math.Round(prices.Average(), 2);
-            estimate.Percentile25 = Math.Round(MarketplacePricingCalculator.Percentile(prices, 0.25), 2);
-            estimate.Percentile75 = Math.Round(MarketplacePricingCalculator.Percentile(prices, 0.75), 2);
+            estimate.Percentile25 = Math.Round(Spread(0.25), 2);
+            estimate.Percentile75 = Math.Round(Spread(0.75), 2);
             estimate.MinimumRealisticPrice = prices.Min();
             estimate.MaximumRealisticPrice = prices.Max();
 

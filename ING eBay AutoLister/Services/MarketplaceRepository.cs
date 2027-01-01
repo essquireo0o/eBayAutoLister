@@ -243,13 +243,13 @@ public sealed class MarketplaceRepository(
     /// one, and the word-for-word test each row must then pass.
     /// </summary>
     private sealed record NamedSearch(
-        string Fts, IReadOnlyList<IReadOnlyList<string>> LikeGroups, Func<string, string?> ExclusionFor)
+        string Fts, IReadOnlyList<IReadOnlyList<string>> LikeGroups, Func<string, string?> ExclusionFor, bool ExactMachine = false)
     {
         public static NamedSearch For(TypedQuery typed) =>
             new(typed.ToFtsQuery(), typed.ToLikeGroups(), title => typed.ExclusionFor(title, everyWord: true));
 
         public static NamedSearch For(MinerIdentity miner) =>
-            new(miner.ToFtsQuery(), miner.ToLikeGroups(), miner.ExclusionFor);
+            new(miner.ToFtsQuery(), miner.ToLikeGroups(), miner.ExclusionFor, ExactMachine: true);
     }
 
     private async Task<IReadOnlyList<MarketplaceComparableResult>> ShownAsync(
@@ -325,7 +325,12 @@ public sealed class MarketplaceRepository(
                 var candidate = BuildResult(row);
                 var match = matcher.Match(target, candidate, deferAccessoryWords: wholeUnit);
                 if (match.Excluded) { rejected++; continue; }
-                candidate.MatchScore = match.MatchConfidence;
+                // A miner that passed the test above IS the machine named: same series, version and
+                // hashrate. The word-overlap score on top of that (49 for one title, 50 for the
+                // next) must not decide which of its sales are strong enough to price from.
+                candidate.MatchScore = typed is { ExactMachine: true }
+                    ? Math.Max(match.MatchConfidence, MarketPriceEstimator.StrongMatchThreshold)
+                    : match.MatchConfidence;
                 if (collectingNewest) accepted.Add(candidate);
                 if (onStride) sampled.Add(candidate);
             }

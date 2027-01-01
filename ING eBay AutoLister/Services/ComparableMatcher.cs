@@ -440,7 +440,7 @@ public sealed class ComparableMatcher(ProductNormalizer normalizer)
     // context, so "4TB" and a "90 min" spec elsewhere are never mistaken for one. First hashrate
     // in the title wins — it is the machine's rated figure ("S19 90TH ... 100TH on board").
     private static readonly Regex HashrateExplicit =
-        new(@"(\d+(?:\.\d+)?)\s*([TGMP])[Hh](?:/?s)?\b", RegexOptions.Compiled);
+        new(@"(\d+(?:\.\d+)?)\s*([TGMP])H(?:/?s)?\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex HashrateBareT =
         new(@"(\d+(?:\.\d+)?)\s*[Tt]\b", RegexOptions.Compiled);
 
