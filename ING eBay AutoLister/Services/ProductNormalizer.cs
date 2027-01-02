@@ -63,7 +63,9 @@ public sealed partial class ProductNormalizer(ProductIdentityExtractor identityE
     private static partial Regex LotOfRegex();
     [GeneratedRegex(@"^\s*\((\d+)\)", RegexOptions.IgnoreCase)]
     private static partial Regex LeadingParenCountRegex();
-    [GeneratedRegex(@"\b(\d+)\s*x\b", RegexOptions.IgnoreCase)]
+    // Three digits at most. "Ryzen 9 7950X" is a model number and "1920 x 1080" is a screen, and reading
+    // either as a count divided a $270 sale by 7,950 and appraised the processor at three cents.
+    [GeneratedRegex(@"\b(\d{1,3})\s*x\b", RegexOptions.IgnoreCase)]
     private static partial Regex CountXRegex();
     [GeneratedRegex(@"\b(\d+)\s*(?:pcs|pieces|units)\b", RegexOptions.IgnoreCase)]
     private static partial Regex CountUnitsRegex();
